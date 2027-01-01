@@ -65,7 +65,7 @@ async function loadPhotos(page = 0) {
   const k = picker, box = k && $('.photos', k.el); if (!box) return;
   const q = k.q || k.ctx().word, more = $('[data-act=morephoto]', k.el), key = q + page; if (!q) return;
   k.pk = key; k.page = page; more.hidden = true; if (!page) { box.innerHTML = '<p class="soft">Đang tìm ảnh…</p>'; k.photos = []; }
-  let r; try { r = await W.search(q, page); } catch (e) { if (picker === k && k.pk === key) { if (!page) box.textContent = ''; box.insertAdjacentHTML('beforeend', `<p class="red">${e.busy ? 'Kho ảnh Wikimedia đang bận.' : 'Không tải được ảnh chụp. Kiểm tra mạng.'} <button type="button" class="link" data-act="rephoto">Thử lại</button></p>`); } return; }
+  let r; try { r = await W.search(q, page); } catch (e) { if (picker === k && k.pk === key) { if (!page) box.textContent = ''; box.insertAdjacentHTML('beforeend', `<p class="red">${navigator.onLine === false ? 'Bạn đang mất mạng nên chưa tìm được ảnh chụp.' : 'Kho ảnh Wikimedia đang bận hoặc tạm giới hạn lượt tìm. Chờ khoảng một phút.'} <button type="button" class="link" data-act="rephoto">Thử lại</button></p>`); } return; }
   if (picker !== k || k.pk !== key) return;
   if (!page) box.textContent = '';
   const at = k.photos.length; k.photos.push(...r);
