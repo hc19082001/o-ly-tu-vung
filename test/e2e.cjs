@@ -1,0 +1,89 @@
+// node test/e2e.cjs : chạy app thật trong Chromium, cả bản tự đặt (IndexedDB) lẫn bản claude.ai (db giả lập)
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
+const root = path.join(__dirname, '../app'), shots = process.env.SHOTS;
+const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json' };
+const srv = http.createServer((q, s) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': mime[f.split('.').pop()] || 'text/plain' }); s.end(d); }); });
+const errs = [];
+const watch = (p) => { p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load/.test(m.text())) errs.push(m.text()); }); };
+const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
+(async () => {
+  await new Promise((r) => srv.listen(0, r)); const url = `http://localhost:${srv.address().port}/`;
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 780 } });
+  await ctx.route(/wikimedia|googleapis|gstatic/, (r) => r.abort());
+  let busy = true; const asked = [], acao = { 'access-control-allow-origin': '*' };
+  await ctx.route(/commons\.wikimedia\.org\/w\/api/, (r) => { const q = new URL(r.request().url()).searchParams; asked.push(q.get('gsrsearch')); if (busy) { busy = false; return r.fulfill({ status: 429, headers: acao, body: 'busy' }); } r.fulfill({ headers: acao, json: { query: { pages: Array.from({ length: 12 }, (_, i) => ({ index: i, title: `File:Photo ${q.get('gsroffset')}-${i}.jpg`, imageinfo: [{ mime: 'image/jpeg', thumburl: `https://upload.wikimedia.org/p${i}.png`, descriptionurl: 'https://commons.wikimedia.org/wiki/File:P.jpg', extmetadata: { Artist: { value: '<a href="#">Lan <b>Anh</b></a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] })) } } }); });
+  await ctx.route(/upload\.wikimedia\.org\/p\d/, (r) => r.fulfill({ headers: { ...acao, 'content-type': 'image/png' }, body: fs.readFileSync(path.join(root, 'icon-192.png')) }));
+  await ctx.addInitScript(() => { let off = +localStorage.off || 0; const R = Date; self.__skip = (ms) => { off += ms; localStorage.off = off; }; self.Date = class extends R { constructor(...a) { a.length ? super(...a) : super(R.now() + off); } static now() { return R.now() + off; } }; });
+  const p = await ctx.newPage(); watch(p); await p.goto(url);
+  const noWide = async (n) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'tràn ngang: ' + n);
+  await p.getByText('Trang đầu của sổ từ').waitFor(); await snap(p, 'm-empty');
+  // Tra và lưu
+  const addWord = async (w, save = true) => { await p.goto(url + '#them-tu'); await p.fill('#q', w); await p.press('#q', 'Enter'); if (save) { await p.click('[data-act=save]'); await p.getByText('Đã thêm').waitFor(); } };
+  await addWord('enviroment', false); await p.locator('.chips button', { hasText: /^environment$/ }).click(); await p.locator('.word', { hasText: 'environment' }).waitFor(); await p.click('[data-act=save]');
+  await addWord('went', false); await p.getByText('là một dạng của từ').waitFor(); assert.equal(await p.locator('.word').textContent(), 'go'); await p.click('[data-act=save]');
+  await addWord('resilient', false); await p.locator('.word').waitFor(); await snap(p, 'm-add'); await noWide('thêm từ'); assert.match(await p.locator('main').innerText(), /kiên cường[\s\S]*Children are often[\s\S]*resilience/); await p.click('[data-act=save]');
+  // Ảnh chụp: kho bận rồi thử lại, xem thêm, tìm theo nghĩa, chọn, ghi tác giả
+  await addWord('river', false); await p.locator('.photos img').first().waitFor().catch(() => {}); if (await p.locator('[data-act=rephoto]').count()) { await p.click('[data-act=rephoto]'); await p.locator('.photos img').first().waitFor(); }
+  await p.click('[data-act=morephoto]'); await p.locator('.photos img').nth(20).waitFor({ state: 'attached' }); await p.locator('.hintq').first().click(); await p.waitForTimeout(300); assert.match(asked.at(-1), /^river \w+ filetype/);
+  await p.locator('.photos button').nth(1).click(); await p.getByText('Đã gắn ảnh vào thẻ').waitFor(); await p.locator('#hints').scrollIntoViewIfNeeded(); await snap(p, 'm-photo'); await noWide('ảnh chụp'); await p.click('[data-act=save]');
+  await p.goto(url + '#on-tap'); await p.click('[data-act=study]'); await p.evaluate(() => 0); await p.goto(url + '#so-tu'); await p.locator('.list button', { hasText: 'river' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src^="data:image/jpeg"]').waitFor();
+  const it = await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('o-ly', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('c:river'); g.onsuccess = () => ok(g.result); }; })); assert.deepEqual(it.by, ['Lan Anh', 'CC BY-SA 4.0', 'https://commons.wikimedia.org/wiki/File:P.jpg']); await p.click('[data-act=delete]'); await p.goto(url + '#on-tap'); await p.click('[data-act=endstudy]');
+  // Hình: gợi ý theo nghĩa, tìm, chọn, ảnh riêng
+  await addWord('apple', false); await p.locator('.pics img[src]').first().waitFor(); await p.locator('.pics').first().scrollIntoViewIfNeeded(); await p.locator('.pics button').first().click(); assert.equal(await p.locator('.pics [aria-pressed=true]').count(), 1); await p.waitForTimeout(300); await snap(p, 'm-pics'); await noWide('hình');
+  await p.fill('#pic-q', 'cat'); await p.locator('.pics img[alt=cat]').first().waitFor(); assert.equal(await p.locator('.pics [aria-pressed=true]').count(), 1); await p.click('[data-act=save]');
+  await p.goto(url + '#so-tu'); await p.locator('.list button', { hasText: 'apple' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src]').waitFor();
+  await p.setInputFiles('#pic-file', path.join(root, 'icon-512.png')); await p.getByText('Đã gắn ảnh').waitFor(); await p.click('dialog .main'); await p.reload(); await p.locator('.list button', { hasText: 'apple' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src^="data:image/jpeg"]').waitFor(); await p.click('[data-act=delete]');
+  for (const w of ['decide', 'bank', 'achieve']) await addWord(w);
+  await addWord('decide', false); await p.getByText('Từ này đã có trong sổ').waitFor();
+  await p.fill('#q', 'reli'); await p.locator('#sug button').first().waitFor(); assert.match(await p.locator('#sug').innerText(), /religion|religious/);
+  // Tự điền
+  await addWord('zzqxw', false); await p.click('[data-act=manual]'); await p.click('dialog .main'); await p.getByText('Cần ít nhất một nghĩa').waitFor();
+  await p.fill('dialog .v2', '<img src=x onerror=window.bad=1>'); await p.click('dialog .main'); await p.getByText('Đã thêm').waitFor();
+  await p.goto(url + '#so-tu'); await p.fill('#find', 'quyet dinh'); assert.equal(await p.locator('.list li').count(), 1); await p.fill('#find', ''); assert.equal(await p.locator('.list li').count(), 7); await snap(p, 'm-book'); await noWide('sổ từ');
+  assert.equal(await p.evaluate(() => window.bad), undefined);
+  // Ôn
+  await p.reload(); await p.goto(url + '#on-tap'); await p.locator('.big', { hasText: '7' }).waitFor(); await snap(p, 'm-home');
+  await p.click('[data-act=study]'); await snap(p, 'm-front'); await p.click('[data-act=show]'); await snap(p, 'm-back'); await noWide('mặt sau');
+  const w1 = await p.locator('.word').textContent(); await p.click('[data-g="1"]'); await p.click('[data-act=undo]'); assert.equal(await p.locator('.word').textContent(), w1);
+  await p.click('[data-act=show]'); await p.click('[data-g="4"]');
+  for (let i = 0; i < 6; i++) { await p.keyboard.press('Space'); await p.locator('.rates').waitFor(); await p.keyboard.press('4'); }
+  await p.getByText('Xong lượt ôn này').waitFor();
+  // Game
+  await p.goto(url + '#game'); await p.click('[data-act=match]'); await snap(p, 'm-match'); await noWide('nối từ');
+  const ids = await p.locator('[data-side=a]').evaluateAll((x) => x.map((e) => e.dataset.id)); assert.equal(ids.length, 6);
+  await p.click(`[data-side=a][data-id="${ids[0]}"]`); await p.click(`[data-side=b][data-id="${ids[1]}"]`); await p.waitForTimeout(600);
+  for (const id of ids) { await p.click(`[data-side=a][data-id="${id}"]`); await p.click(`[data-side=b][data-id="${id}"]`); }
+  await p.getByText('Từ cần xem lại').waitFor(); await p.click('[data-act=endgame]');
+  await p.click('[data-act=quiz]'); for (let i = 0; i < 7; i++) { await p.locator('.opts button').first().click(); if (!i) await snap(p, 'm-quiz'); await p.click('[data-act=nextq]'); }
+  await p.getByText(/Đúng \d trên 7 câu/).waitFor();
+  await p.goto(url + '#on-tap'); await p.click('[data-act=endstudy]'); await p.click('[data-act=studyflag]'); await p.click('[data-act=show]'); await p.click('[data-g="3"]');
+  // Chiều ngược sau một ngày
+  await p.click('[data-act=endstudy]').catch(() => {}); await p.evaluate(() => __skip(864e5)); await p.reload(); await p.click('[data-act=study]');
+  for (let i = 0; i < 12 && !(await p.locator('#typed').count()); i++) { await p.click('[data-act=show]'); await p.click('[data-g="4"]'); }
+  await p.fill('#typed', 'zzz'); await snap(p, 'm-type'); await p.press('#typed', 'Enter'); await p.getByText('Chưa đúng').waitFor();
+  // Sao lưu, xóa, khôi phục
+  await p.goto(url + '#cai-dat'); await snap(p, 'm-set'); await noWide('cài đặt'); const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-act=export]')]); const file = await dl.path();
+  await p.goto(url + '#so-tu'); await p.locator('.list button', { hasText: 'bank' }).click(); await snap(p, 'm-edit'); await p.click('[data-act=delete]'); await p.getByText('Đã xóa').waitFor();
+  await p.goto(url + '#cai-dat'); await p.setInputFiles('#file', file); await p.getByText('1 từ mới').waitFor(); await p.click('[data-act=apply]'); await p.goto(url + '#so-tu'); assert.equal(await p.locator('.list li').count(), 7);
+  // Mất mạng
+  await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await p.waitForTimeout(500); await ctx.setOffline(true); srv.closeAllConnections(); await p.reload(); await p.goto(url + '#so-tu'); assert.equal(await p.locator('.list li').count(), 7); await ctx.setOffline(false);
+  // claude.ai: db giả lập, hai thiết bị, lỗi ghi tạm thời
+  const c2 = await b.newContext({ viewport: { width: 1180, height: 760 }, serviceWorkers: 'block' }); await c2.route(/wikimedia|googleapis|gstatic/, (r) => r.abort());
+  await c2.addInitScript(() => {
+    const K = 'fakedb', rd = () => JSON.parse(localStorage[K] || '{}'), subs = []; let fail = 2;
+    const wr = (f) => { const d = rd(); f(d); localStorage[K] = JSON.stringify(d); subs.forEach((s) => s()); };
+    addEventListener('storage', () => subs.forEach((s) => s()));
+    const meta = { fromCache: false }, doc = (k) => ({ set: async (v) => { if (fail-- > 0) throw { code: 'unavailable' }; wr((d) => { d[k] = v; }); }, delete: async () => wr((d) => { delete d[k]; }), onSnapshot: (n) => { const f = () => n({ exists: k in rd(), data: () => rd()[k], metadata: meta }); subs.push(f); setTimeout(f, 20); } });
+    const db = { doc, collection: (c) => ({ doc: (i) => doc(c + '/' + i), onSnapshot: (n) => { const f = () => n({ docs: Object.entries(rd()).filter(([k]) => k.startsWith(c + '/')).map(([k, v]) => ({ id: k.slice(c.length + 1), data: () => v })), metadata: meta }); subs.push(f); setTimeout(f, 20); } }) };
+    self.claude = { use: async (n) => ({ db, user: { id: async () => 'u1' } })[n] ?? null };
+  });
+  const d1 = await c2.newPage(), d2 = await c2.newPage(); watch(d1); watch(d2); await d1.goto(url); await d2.goto(url); await d2.getByText('Trang đầu').waitFor();
+  await snap(d1, 'd-empty'); await d1.click('[data-act=look][data-w=resilient]'); await d1.fill('#pic-q', 'tree'); await d1.locator('.pics img[alt=tree]').first().click(); await d1.click('[data-act=save]');
+  await d2.locator('.big', { hasText: '1' }).waitFor({ timeout: 8000 }); await snap(d2, 'd-home');
+  await d2.click('[data-act=study]'); await d2.click('[data-act=show]'); await d2.locator('img.pic[src^="data:image/svg"]').waitFor(); await d2.waitForTimeout(200); await snap(d2, 'd-back'); await d2.click('[data-g="4"]');
+  await d1.goto(url + '#so-tu'); await d1.getByText(/Sau \d+ ngày/).waitFor();
+  assert.ok(await d1.evaluate(() => Object.keys(JSON.parse(localStorage.fakedb)).some((k) => k === 'data/users/u1/lists/cards/resilient')));
+  await d1.emulateMedia({ colorScheme: 'dark' }); await d1.goto(url + '#them-tu'); await d1.fill('#q', 'decide'); await d1.press('#q', 'Enter'); await d1.locator('.word').waitFor(); await snap(d1, 'd-dark');
+  assert.deepEqual(errs, []); await b.close(); srv.close(); console.log('E2E đạt');
+})().catch((e) => { console.error(e.message.slice(0, 1500), e.stack.match(/e2e.cjs:\d+/g), errs); process.exit(1); });

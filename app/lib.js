@@ -1,0 +1,157 @@
+// Lõi thuần (không DOM): lịch ôn, hàng đợi, chấm đáp án, chọn từ cho game, sao lưu.
+const F = globalThis.FSRS ?? globalThis.tsfsrs;
+export const DAY = 864e5;
+export const DIRS = ['ev', 've']; // ev: Anh → Việt, ve: Việt → Anh
+export const DEFAULTS = { newPerDay: 10, reverse: true, accent: 'us', autoplay: true, retention: 0.9, best: {} };
+const LOOKAHEAD = 20 * 6e4; // thẻ đang học được ôn sớm tối đa 20 phút khi đã hết thẻ khác
+
+let engine, engineKey;
+const fsrs = (retention) => {
+  if (engineKey !== retention) { engine = F.fsrs({ request_retention: retention, enable_fuzz: true }); engineKey = retention; }
+  return engine;
+};
+const pack = (c) => ({ ...c, due: +new Date(c.due), last_review: c.last_review ? +new Date(c.last_review) : null });
+const unpack = (c, now) => c ? { ...c, due: new Date(c.due), last_review: c.last_review ? new Date(c.last_review) : undefined } : F.createEmptyCard(new Date(now));
+
+export const startOfDay = (t) => new Date(t).setHours(0, 0, 0, 0);
+export const endOfDay = (t) => { const d = new Date(t); d.setHours(24, 0, 0, 0); return +d; };
+
+export const idOf = (word) => {
+  const s = word.trim().toLowerCase().replace(/[^a-z0-9]+/g, (m) => /[^\x00-\x7f]/.test(m) ? '_' + [...m].map((c) => c.codePointAt(0).toString(36)).join('_') + '_' : '-').replace(/^-+|-+$/g, '');
+  return s.slice(0, 120) || 'x';
+};
+
+export function rate(item, dir, rating, now, set = DEFAULTS) {
+  const { card } = fsrs(set.retention).next(unpack(item.srs[dir], now), new Date(now), rating);
+  return {
+    ...item, up: now, flag: false,
+    srs: { ...item.srs, [dir]: pack(card) },
+    intro: item.srs[dir] ? item.intro : { ...item.intro, [dir]: now },
+    log: [...(item.log || []), [now, dir, rating]].slice(-60),
+  };
+}
+
+export function preview(item, dir, now, set = DEFAULTS) {
+  const r = fsrs(set.retention).repeat(unpack(item.srs[dir], now), new Date(now));
+  return [1, 2, 3, 4].map((g) => span(+new Date(r[g].card.due) - now));
+}
+export const span = (ms) => {
+  const m = Math.max(1, Math.round(ms / 6e4));
+  if (m < 60) return m + ' phút';
+  if (m < 1440) return Math.round(m / 60) + ' giờ';
+  const d = Math.round(m / 1440);
+  return d < 30 ? d + ' ngày' : d < 365 ? Math.round(d / 30) + ' tháng' : (d / 365).toFixed(1).replace('.', ',').replace(',0', '') + ' năm';
+};
+
+const seenToday = (it, dir, now) => (it.srs[dir]?.last_review ?? 0) >= startOfDay(now);
+
+export function queue(items, set, now) {
+  const q = { learn: [], review: [], fresh: [], later: [] };
+  const end = endOfDay(now), dayStart = startOfDay(now);
+  const left = Object.fromEntries(DIRS.map((d) => [d, set.newPerDay - items.filter((i) => (i.intro?.[d] ?? 0) >= dayStart).length]));
+  for (const it of [...items].sort((a, b) => a.at - b.at)) {
+    for (const dir of DIRS) {
+      if (dir === 've' && !set.reverse) continue;
+      const c = it.srs[dir], e = { id: it.id, dir, due: c?.due ?? 0 };
+      if (c && c.state !== 2 && c.state !== 0) {
+        if (c.due <= now) q.learn.push(e); else if (c.due <= now + LOOKAHEAD) q.later.push(e);
+        continue;
+      }
+      if (seenToday(it, dir === 'ev' ? 've' : 'ev', now)) continue; // không ôn hai chiều của một từ trong cùng ngày
+      if (c) { if (c.due < end && !(seenToday(it, dir, now) && c.due > now)) q.review.push(e); continue; }
+      if (dir === 've' && it.srs.ev?.state !== 2) continue; // thuộc chiều Anh → Việt trước
+      if (q.review.some((x) => x.id === it.id)) continue;
+      if (left[dir] > 0) { left[dir]--; q.fresh.push(e); }
+    }
+  }
+  // Cùng một từ đến hạn cả hai chiều: giữ chiều đến hạn trước
+  const first = new Map();
+  for (const e of q.review.sort((a, b) => a.due - b.due)) if (!first.has(e.id)) first.set(e.id, e);
+  q.review = [...first.values()];
+  q.learn.sort((a, b) => a.due - b.due); q.later.sort((a, b) => a.due - b.due);
+  q.next = q.learn[0] ?? q.review[0] ?? q.fresh[0] ?? q.later[0] ?? null;
+  q.total = q.learn.length + q.review.length + q.fresh.length + q.later.length;
+  return q;
+}
+
+export const norm = (s) => s.normalize('NFC').toLowerCase().replace(/[’‘`]/g, "'").replace(/[-\s]+/g, ' ').replace(/[.!?,]+$/, '').trim();
+export function distance(a, b, max = 3) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let pp = [], p = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const c = [i]; let lo = i;
+    for (let j = 1; j <= b.length; j++) {
+      c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) c[j] = Math.min(c[j], pp[j - 2] + 1);
+      lo = Math.min(lo, c[j]);
+    }
+    if (lo > max) return max + 1;
+    pp = p; p = c;
+  }
+  return p[b.length];
+}
+export function check(typed, word) {
+  const a = norm(typed), b = norm(word);
+  if (a === b || a === 'to ' + b) return 'right';
+  return a && b.length > 3 && distance(a, b, 1) === 1 ? 'near' : 'wrong';
+}
+// words xếp theo độ phổ biến giảm dần
+export function spelling(q, words, n = 5) {
+  q = norm(q); const max = q.length < 5 ? 1 : 2, out = [];
+  words.forEach((w, i) => { const d = distance(q, w.toLowerCase(), max); if (d <= max) out.push([d * 1e6 + (w[0].toLowerCase() === q[0] ? 0 : 5e5) + i, w]); });
+  return out.sort((a, b) => a[0] - b[0]).slice(0, n).map((x) => x[1]);
+}
+export const mask = (text, word) => text.replace(new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'gi'), '…');
+
+export const shuffle = (a, rnd = Math.random) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+export const meaning = (it) => it.s[0]?.v ?? '';
+export const learned = (items) => items.filter((i) => DIRS.some((d) => i.srs[d]?.reps > 0) && meaning(i));
+// Ưu tiên từ sai trong game, hay quên, sắp quên
+export function weakest(items, n, now, rnd = Math.random) {
+  const score = (i) => {
+    const c = i.srs.ev ?? i.srs.ve, r = c.last_review ? fsrs(DEFAULTS.retention).get_retrievability(unpack(c, now), new Date(now), false) : 0;
+    return (1 - r) * 2 + Math.min(c.lapses, 5) * 0.2 + (i.flag ? 1 : 0) + rnd() * 0.6;
+  };
+  const out = [], seen = new Set();
+  for (const [, i] of learned(items).map((i) => [score(i), i]).sort((a, b) => b[0] - a[0])) {
+    if (seen.has(norm(meaning(i)))) continue; // hai từ trùng nghĩa sẽ có hai đáp án đúng
+    seen.add(norm(meaning(i))); out.push(i); if (out.length === n) break;
+  }
+  return out;
+}
+export function quiz(items, n, now, rnd = Math.random) {
+  const pool = weakest(items, Infinity, now, rnd);
+  if (pool.length < 4) return [];
+  return shuffle(pool.slice(0, n), rnd).map((it, k) => {
+    const others = shuffle(pool.filter((o) => o.id !== it.id), rnd).sort((a, b) => (b.s[0].p === it.s[0].p) - (a.s[0].p === it.s[0].p));
+    return { id: it.id, dir: k % 2 ? 've' : 'ev', options: shuffle([it, ...others.slice(0, 3)], rnd).map((o) => o.id) };
+  });
+}
+
+const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
+const num = (x) => Number.isFinite(x) ? x : 0;
+const cleanPic = (p) => typeof p === 'string' && (/^[mo]-[\w-]{1,80}$/.test(p) || (p.length < 90000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p))) ? p : '';
+export function cleanItem(r) {
+  if (!r || typeof r !== 'object' || !str(r.w, 80).trim()) return null;
+  const pairs = (a, x, y, n) => (Array.isArray(a) ? a : []).filter(Array.isArray).map((p) => [str(p[0], x), str(p[1], y)]).filter((p) => p[0]).slice(0, n);
+  const card = (c) => c && Number.isFinite(c.due) && Number.isFinite(c.stability) && Number.isFinite(c.difficulty) && [0, 1, 2, 3].includes(c.state)
+    ? { due: c.due, stability: c.stability, difficulty: c.difficulty, elapsed_days: num(c.elapsed_days), scheduled_days: num(c.scheduled_days), learning_steps: num(c.learning_steps), reps: num(c.reps), lapses: num(c.lapses), state: c.state, last_review: Number.isFinite(c.last_review) ? c.last_review : null } : undefined;
+  const srs = {}, intro = {};
+  for (const d of DIRS) { const c = card(r.srs?.[d]); if (c) srs[d] = c; if (Number.isFinite(r.intro?.[d])) intro[d] = r.intro[d]; }
+  return {
+    id: idOf(r.w), w: str(r.w, 80).trim(), us: str(r.us, 120), uk: str(r.uk, 120), au: str(r.au, 400), ak: str(r.ak, 400), l: str(r.l, 4),
+    s: (Array.isArray(r.s) ? r.s : []).map((s) => ({ p: str(s?.p, 30), v: str(s?.v, 400), d: str(s?.d, 800), g: str(s?.g, 80), i: str(s?.i, 120) })).filter((s) => s.v || s.d).slice(0, 12),
+    x: pairs(r.x, 400, 400, 12), f: pairs(r.f, 60, 30, 20), note: str(r.note, 1000), pic: cleanPic(r.pic), by: cleanPic(r.pic) && Array.isArray(r.by) && /^https:\/\/commons\.wikimedia\.org\//.test(r.by[2]) ? [str(r.by[0], 100), str(r.by[1], 40), str(r.by[2], 500)] : null,
+    at: num(r.at), up: num(r.up), flag: !!r.flag, srs, intro,
+    log: (Array.isArray(r.log) ? r.log : []).filter((l) => Array.isArray(l) && Number.isFinite(l[0]) && DIRS.includes(l[1]) && [1, 2, 3, 4].includes(l[2])).map((l) => l.slice(0, 3)).slice(-60),
+  };
+}
+export const backup = (items, set, now) => JSON.stringify({ app: 'o-ly', v: 1, at: now, settings: set, items }, null, 1);
+// Trả về các mục cần ghi: từ chưa có, hoặc bản trong file mới hơn
+export function restore(text, have) {
+  let d; try { d = JSON.parse(text); } catch { throw new Error('File không đọc được. Hãy chọn file .json do app này xuất ra.'); }
+  if (d?.app !== 'o-ly' || !Array.isArray(d.items)) throw new Error('Đây không phải file sao lưu của app này.');
+  const all = d.items.map(cleanItem).filter(Boolean), add = [], update = [];
+  for (const i of all) { const old = have.get(i.id); if (!old) add.push(i); else if (i.up > old.up) update.push(i); }
+  return { add, update, same: all.length - add.length - update.length, broken: d.items.length - all.length };
+}

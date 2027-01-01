@@ -1,0 +1,387 @@
+import * as L from './lib.js';
+import * as D from './dict.js';
+import * as S from './store.js';
+import * as P from './pics.js';
+import * as W from './photos.js';
+
+const $ = (s, r = document) => r.querySelector(s), main = $('#main'), dlg = $('#dlg');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const POS = { noun: 'danh từ', verb: 'động từ', adjective: 'tính từ', adverb: 'trạng từ', preposition: 'giới từ', conjunction: 'liên từ', pronoun: 'đại từ', interjection: 'thán từ', determiner: 'từ hạn định', phrase: 'cụm từ', idiom: 'thành ngữ', number: 'số từ', 'phrasal verb': 'cụm động từ', abbreviation: 'viết tắt', 'proper noun': 'danh từ riêng', prefix: 'tiền tố', suffix: 'hậu tố' };
+const pos = (p) => POS[p] || p;
+const list = () => [...S.items.values()];
+const SAY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+const sayBtn = (w, rec = '') => `<button class="say" data-act="say" data-w="${esc(w)}" data-id="${esc(rec)}" aria-label="Nghe phát âm ${esc(w)}">${SAY}</button>`;
+
+/* ---------- Phát âm ---------- */
+const AUDIO = 'https://upload.wikimedia.org/wikipedia/commons/';
+let player, draftRec = null;
+function voice() {
+  const lang = S.settings.accent === 'uk' ? 'en-GB' : 'en-US', v = self.speechSynthesis?.getVoices() ?? [], k = (x) => x.lang.replace('_', '-');
+  return v.find((x) => k(x) === lang) ?? v.find((x) => k(x).startsWith('en'));
+}
+async function speak(text) {
+  const v = voice();
+  if (self.speechSynthesis && (v || !self.claude)) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = S.settings.accent === 'uk' ? 'en-GB' : 'en-US'; if (v) u.voice = v; u.rate = 0.9;
+    speechSynthesis.speak(u); return;
+  }
+  const t = await self.claude?.use('tts').catch(() => null);
+  if (!t) throw 0;
+  await t.speak(text, { language: 'en' });
+}
+function say(w, rec, quiet) {
+  const order = S.settings.accent === 'uk' ? [rec?.ak, rec?.au] : [rec?.au, rec?.ak], file = order.find(Boolean);
+  const fail = () => { if (!quiet) toast('Thiết bị này chưa có giọng đọc tiếng Anh.'); };
+  // claude.ai chặn tải âm thanh từ trang khác nên dùng giọng đọc của máy
+  if (!file || self.claude) return speak(w).catch(fail);
+  player?.pause(); player = new Audio(AUDIO + file); player.play().catch(() => speak(w).catch(fail));
+}
+
+/* ---------- Tiện ích ---------- */
+let toastT;
+function toast(msg, label, fn) {
+  const t = $('#toast'); t.textContent = msg; clearTimeout(toastT);
+  if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { t.textContent = ''; fn(); }; t.append(b); }
+  toastT = setTimeout(() => { t.textContent = ''; }, label ? 8000 : 3500);
+}
+const sensesHtml = (s) => s.map((x) => `<div class="sense"><div class="row"><span class="v">${esc(x.v)}</span>${x.p ? `<span class="tag">${esc(pos(x.p))}</span>` : ''}${x.i ? `<span class="ipa small">${esc(x.i)}</span>` : ''}</div>${x.d ? `<span class="d" lang="en">${esc(x.d)}</span>` : ''}</div>`).join('');
+const exHtml = (x) => x.map(([e, v]) => `<div class="ex"><span lang="en">${esc(e)}</span>${v ? `<i>${esc(v)}</i>` : ''}</div>`).join('');
+const famHtml = (f) => f.length ? `<div class="col" style="gap:8px"><b>Họ từ</b><div class="chips">${f.map(([w, p]) => `<button data-act="look" data-w="${esc(w)}">${esc(w)} <small>${esc(pos(p))}</small></button>`).join('')}</div></div>` : '';
+const ipaHtml = (r) => { const a = r.us, b = r.uk; return a && b && a !== b ? `<span class="ipa">Mỹ ${esc(a)}</span> <span class="ipa">Anh ${esc(b)}</span>` : a || b ? `<span class="ipa">${esc(a || b)}</span>` : ''; };
+
+/* ---------- Hình minh họa ---------- */
+const picHtml = (ref, by) => ref ? `<figure><img class="pic" data-pic="${esc(ref)}" alt="Hình minh họa">${by ? `<figcaption><a href="${esc(by[2])}" target="_blank" rel="noopener">${esc(by[0])}, ${esc(by[1])}</a></figcaption>` : ''}</figure>` : '';
+let picker = null; // {el, ctx(), get(), set(ref), q, n}
+function mountPicker(el, o) {
+  picker = { el, q: '', n: 0, ...o };
+  el.innerHTML = `<b>Hình minh họa</b><p class="soft small">Bấm vào một hình để gắn vào thẻ, bấm lại để bỏ.</p><div class="pics" role="group" aria-label="Hình gợi ý"></div>
+    <div class="row"><input class="grow" style="width:auto" id="pic-q" placeholder="Tìm hình bằng tiếng Anh" aria-label="Tìm hình bằng tiếng Anh" autocomplete="off" autocapitalize="off" lang="en"><button type="button" data-act="ownpic">Dùng ảnh của bạn</button><input type="file" id="pic-file" accept="image/*" hidden></div>
+    ${self.claude ? '' : '<div class="row" id="hints"></div><b>Ảnh chụp</b><div class="pics photos" role="group" aria-label="Ảnh chụp từ Wikimedia Commons"></div><div class="row"><button type="button" data-act="morephoto" hidden>Xem thêm ảnh</button></div>'}
+    <p class="soft small">${self.claude ? 'Cần ảnh chụp thật' : 'Chưa ưng ý'}: <a id="pic-web" target="_blank" rel="noopener">tìm trên Google Hình ảnh</a>, sao chép ảnh rồi dán vào trang này.</p>`;
+  loadPics();
+}
+async function loadPhotos(page = 0) {
+  const k = picker, box = k && $('.photos', k.el); if (!box) return;
+  const q = k.q || k.ctx().word, more = $('[data-act=morephoto]', k.el), key = q + page; if (!q) return;
+  k.pk = key; k.page = page; more.hidden = true; if (!page) { box.innerHTML = '<p class="soft">Đang tìm ảnh…</p>'; k.photos = []; }
+  let r; try { r = await W.search(q, page); } catch (e) { if (picker === k && k.pk === key) { if (!page) box.textContent = ''; box.insertAdjacentHTML('beforeend', `<p class="red">${e.busy ? 'Kho ảnh Wikimedia đang bận.' : 'Không tải được ảnh chụp. Kiểm tra mạng.'} <button type="button" class="link" data-act="rephoto">Thử lại</button></p>`); } return; }
+  if (picker !== k || k.pk !== key) return;
+  if (!page) box.textContent = '';
+  const at = k.photos.length; k.photos.push(...r);
+  box.insertAdjacentHTML('beforeend', r.map((p, i) => `<button type="button" data-act="photo" data-i="${at + i}" aria-pressed="false" title="${esc(p.title)}"><img src="${esc(p.thumb)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer"></button>`).join(''));
+  if (!k.photos.length) box.innerHTML = '<p>Không có ảnh chụp cho từ này. Thử tìm bằng một từ cụ thể hơn.</p>'; else more.hidden = r.length < 6 || page > 4;
+}
+async function loadPics() {
+  const k = picker, n = ++k.n, box = $('.pics', k.el), ctx = k.ctx();
+  $('#pic-web', k.el).href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(k.q || ctx.word);
+  const h = $('#hints', k.el), base = ctx.word; if (h) { const t = base ? P.hints(base, ctx.senses ?? []) : []; h.innerHTML = t.length ? `<span class="soft small">Tìm theo nghĩa:</span>${t.map((x) => `<button type="button" class="hintq" data-act="hintq" data-q="${esc(base + ' ' + x)}" lang="en">${esc(base)} ${esc(x)}</button>`).join('')}` : ''; }
+  if (k.lastq !== (k.q || base)) { k.lastq = k.q || base; loadPhotos(); }
+  let r; try { r = k.q ? await P.find(k.q, 12) : ctx.word ? await P.suggest(ctx, 8) : []; } catch { if (picker === k && k.n === n) box.innerHTML = '<p class="red">Không tải được kho hình. Kiểm tra mạng rồi thử lại.</p>'; return; }
+  if (picker !== k || k.n !== n) return;
+  const cur = k.get(), refs = r.map((p) => [p.id, p.label]); if (cur && !refs.some((x) => x[0] === cur)) refs.unshift([cur, 'Hình đang chọn']);
+  box.innerHTML = refs.map(([id, label]) => `<button type="button" data-act="pic" data-ref="${esc(id)}" aria-pressed="${id === cur}" title="${esc(label)}"><img data-pic="${esc(id)}" alt="${esc(label)}"></button>`).join('') || '<p>Chưa có hình phù hợp. Thử tìm bằng một từ gần nghĩa, hoặc dùng ảnh của bạn.</p>';
+  P.fill(box);
+}
+async function ownPic(file) {
+  const k = picker; if (!k || !file) return;
+  try { const d = await P.shrink(file); if (picker !== k) return; k.set(d, null); loadPics(); toast('Đã gắn ảnh của bạn.'); } catch { toast('Không đọc được ảnh này. Hãy dùng ảnh JPG hoặc PNG.'); }
+}
+
+/* ---------- Ôn tập ---------- */
+let study = null; // {only, cur:{id,dir}, shown, typed, verdict, done, undo}
+const nextCard = () => {
+  if (study.only) { study.only = study.only.filter((id) => S.items.get(id)?.flag); return study.only.length ? { id: study.only[0], dir: 'ev' } : null; }
+  return L.queue(list(), S.settings, Date.now()).next;
+};
+function begin(only) { study = { only, done: 0 }; advance(); }
+function advance() {
+  const n = nextCard(); Object.assign(study, { cur: n, shown: false, typed: '', verdict: '' });
+  render(); if (!n) return;
+  const it = S.items.get(n.id);
+  if (n.dir === 'ev') { if (S.settings.autoplay) say(it.w, it, true); main.focus({ preventScroll: true }); } else $('#typed')?.focus();
+}
+function show() {
+  const it = S.items.get(study.cur.id);
+  if (study.cur.dir === 've') { study.typed = $('#typed')?.value ?? ''; study.verdict = study.typed.trim() ? L.check(study.typed, it.w) : 'blank'; if (S.settings.autoplay) say(it.w, it, true); }
+  study.shown = true; render(); $('.rates .hint')?.focus({ preventScroll: true }); window.scrollTo(0, 0);
+}
+function grade(g) {
+  const { id, dir } = study.cur, it = S.items.get(id);
+  study.undo = structuredClone(it); study.done++;
+  S.save(L.rate(it, dir, g, Date.now(), S.settings)); advance();
+}
+function undo() {
+  const old = study.undo; if (!old) return;
+  const dir = study.undoDir ?? L.DIRS.find((d) => JSON.stringify(S.items.get(old.id)?.srs[d]) !== JSON.stringify(old.srs[d])) ?? 'ev';
+  S.save({ ...old, up: Date.now() }); study.undo = null; study.done--;
+  Object.assign(study, { cur: { id: old.id, dir }, shown: false, typed: '', verdict: '' }); render();
+}
+function studyView() {
+  const { cur } = study, it = cur && S.items.get(cur.id);
+  if (!it) {
+    const flagged = study.only;
+    return `<section class="sheet hero"><h1>${study.done ? 'Xong lượt ôn này' : 'Hết thẻ cần ôn'}</h1><p>${study.done ? `Bạn đã trả lời ${study.done} thẻ.` : ''} ${flagged ? '' : 'Thẻ tiếp theo sẽ tự hiện khi đến hạn.'}</p><div class="row"><button class="main" data-act="endstudy">Về trang ôn tập</button><a class="btn" href="#game">Chơi game</a>${study.undo ? '<button data-act="undo">Hoàn tác thẻ vừa rồi</button>' : ''}</div></section>`;
+  }
+  const left = study.only ? study.only.length : L.queue(list(), S.settings, Date.now()).total, ve = cur.dir === 've', c = it.srs[cur.dir];
+  const kind = !c ? 'Từ mới' : c.state === 2 ? 'Ôn lại' : 'Đang học';
+  let body;
+  if (!study.shown) body = ve
+    ? `<div class="col">${it.s.map((s) => `<div class="sense"><div class="row"><span class="v">${esc(s.v || L.mask(s.d, it.w))}</span>${s.p ? `<span class="tag">${esc(pos(s.p))}</span>` : ''}</div>${s.v && s.d ? `<span class="d" lang="en">${esc(L.mask(s.d, it.w))}</span>` : ''}</div>`).join('')}</div>
+      ${picHtml(it.pic, it.by)}<form class="foot col" data-form="answer"><label for="typed">Gõ từ tiếng Anh</label><input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en"><button class="main">Kiểm tra</button></form>`
+    : `<div class="col" style="margin:auto 0"><div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div></div><div class="foot"><button class="main" style="width:100%" data-act="show">Xem nghĩa</button></div>`;
+  else {
+    const p = L.preview(it, cur.dir, Date.now(), S.settings), hint = ve && study.verdict !== 'right' ? 1 : 3;
+    const say1 = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${esc(study.typed.trim())}”`, wrong: `Chưa đúng, bạn gõ “${esc(study.typed.trim())}”`, blank: 'Đáp án' }[study.verdict];
+    body = `${say1 ? `<p class="verdict ${study.verdict === 'right' ? '' : 'red'}">${say1}</p>` : ''}<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>
+      <div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 3))}${it.note ? `<p>${esc(it.note)}</p>` : ''}${it.f.length ? `<p class="soft">Họ từ: ${it.f.map(([w, q]) => `<span lang="en">${esc(w)}</span> (${esc(pos(q))})`).join(', ')}</p>` : ''}
+      <div class="foot rates">${['Quên', 'Khó', 'Được', 'Dễ'].map((t, i) => `<button class="r${i + 1} ${hint === i + 1 ? 'hint' : ''}" data-act="grade" data-g="${i + 1}">${t}<small>${p[i]}</small></button>`).join('')}</div>`;
+  }
+  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${kind}, ${ve ? 'Việt → Anh' : 'Anh → Việt'}</span><span class="soft" style="margin-left:auto">Còn ${left} thẻ</span></div><div class="prog"><i style="width:${100 * study.done / (study.done + left)}%"></i></div>
+    <section class="sheet card">${body}</section><div class="row">${study.undo ? '<button data-act="undo">Hoàn tác</button>' : ''}<button data-act="edit" data-id="${esc(it.id)}">Sửa thẻ</button><button data-act="endstudy">Dừng ôn</button></div></div>`;
+}
+const SEED = ['resilient', 'decide', 'environment', 'achieve', 'give up'];
+function home() {
+  const all = list(), q = L.queue(all, S.settings, Date.now()), flag = all.filter((i) => i.flag);
+  if (!all.length) return `<section class="sheet hero"><h1>Trang đầu của sổ từ</h1><p>Gõ một từ tiếng Anh. Nghĩa, phiên âm, họ từ và câu ví dụ sẽ được điền sẵn.</p><form class="row" data-form="quick"><input class="grow" style="width:auto" id="quick" aria-label="Từ tiếng Anh" placeholder="Ví dụ: resilient" autocomplete="off" autocapitalize="off" lang="en"><button class="main">Tra từ</button></form><div class="chips">${SEED.map((w) => `<button data-act="look" data-w="${w}" lang="en">${w}</button>`).join('')}</div></section>`;
+  const upcoming = all.flatMap((i) => L.DIRS.filter((d) => d === 'ev' || S.settings.reverse).map((d) => i.srs[d]?.due)).filter((t) => t > Date.now()).sort((a, b) => a - b)[0];
+  const known = all.filter((i) => i.srs.ev?.state === 2 && i.srs.ev.stability >= 21).length;
+  return `<div class="two"><section class="sheet hero">${q.total
+    ? `<h1>Thẻ cần ôn hôm nay</h1><div class="big">${q.total}</div><div class="counts"><span><b>${q.review.length}</b>đến hạn</span><span><b>${q.learn.length + q.later.length}</b>đang học</span><span><b>${q.fresh.length}</b>mới</span></div><div><button class="main" data-act="study">Bắt đầu ôn</button></div>`
+    : `<h1>Hôm nay đã ôn xong</h1><p>${upcoming ? `Thẻ tiếp theo đến hạn sau ${L.span(upcoming - Date.now())}.` : 'Thêm từ mới để tiếp tục.'}</p><div class="row"><a class="btn main" href="#them-tu">Thêm từ mới</a><a class="btn" href="#game">Chơi game</a></div>`}</section>
+  <div class="col"><form class="plain col" data-form="quick"><label for="quick">Thêm từ mới</label><input id="quick" placeholder="Gõ từ tiếng Anh" autocomplete="off" autocapitalize="off" lang="en"><button class="main">Tra từ</button></form>
+  ${flag.length ? `<div class="plain col"><h2>${flag.length} từ bạn vừa sai trong game</h2><p class="soft" lang="en">${esc(flag.slice(0, 6).map((i) => i.w).join(', '))}${flag.length > 6 ? '…' : ''}</p><button data-act="studyflag">Ôn lại các từ này</button></div>` : ''}
+  <div class="desk counts" style="padding:6px 4px"><span><b>${all.length}</b><span class="soft">từ trong sổ</span></span><span><b>${known}</b><span class="soft">từ đã nhớ lâu</span></span></div></div></div>`;
+}
+
+/* ---------- Thêm từ ---------- */
+let add = { q: '', rec: null, from: '', sug: null, busy: false, err: '' };
+async function look(q) {
+  q = q.trim(); if (!q) return;
+  add = { q, busy: true }; $('#toast').textContent = ''; if (location.hash !== '#them-tu') location.hash = '#them-tu'; else render();
+  const mine = add;
+  try {
+    const r = await D.lookup(q); if (add !== mine) return;
+    if (r) Object.assign(add, { rec: r.rec, from: r.from }); else add.sug = L.spelling(q, await D.words());
+  } catch { add.err = 'Không tải được từ điển. Kiểm tra mạng rồi thử lại.'; }
+  if (add !== mine) return;
+  add.busy = false; draftRec = add.rec; if (route() === 'them-tu') render(); window.scrollTo({ top: 0 });
+}
+const fromRec = (r, idx) => {
+  const s = idx.map((i) => r.s[i]), x = [...s.flatMap((y) => y.x ?? []), ...(r.x ?? [])].filter((e, i, a) => a.findIndex((o) => o[0] === e[0]) === i).slice(0, 6);
+  return L.cleanItem({ ...r, s, x, srs: {}, intro: {}, note: '', pic: add.pic, by: add.by, at: Date.now(), up: Date.now() });
+};
+const picked = () => [...main.querySelectorAll('[name=sense]:checked')].map((c) => +c.value);
+function addView() {
+  const r = add.rec, have = r && S.items.get(L.idOf(r.w));
+  let out = '';
+  if (add.busy) out = '<p class="wait">Đang tra từ điển…</p>';
+  else if (add.err) out = `<div class="plain col"><p class="red">${esc(add.err)}</p><div><button data-act="look" data-w="${esc(add.q)}">Thử lại</button></div></div>`;
+  else if (add.sug) out = `<section class="sheet col"><h2>Không tìm thấy “${esc(add.q)}”</h2>${add.sug.length ? `<p>Có phải bạn muốn tìm:</p><div class="chips">${add.sug.map((w) => `<button data-act="look" data-w="${esc(w)}" lang="en">${esc(w)}</button>`).join('')}</div>` : ''}<div><button data-act="manual">Tự điền thẻ cho từ này</button></div></section>`;
+  else if (r) out = `<section class="sheet col">${add.from ? `<p class="soft">“${esc(add.from)}” là một dạng của từ:</p>` : ''}
+    <div class="word" lang="en">${esc(r.w)}</div><div class="row">${sayBtn(r.w, '*')}${ipaHtml(r)}${r.l ? `<span class="tag">Trình độ ${esc(r.l)}</span>` : ''}</div>
+    ${have ? `<p><b>Từ này đã có trong sổ.</b></p><div><button class="main" data-act="edit" data-id="${esc(have.id)}">Mở thẻ</button></div>` : '<p>Chọn nghĩa bạn muốn học, nên chọn một hoặc hai nghĩa.</p>'}
+    <div class="col" style="gap:10px">${r.s.map((s, i) => `<label class="pick">${have ? '' : `<input type="checkbox" name="sense" value="${i}" ${i ? '' : 'checked'}>`}<span>${sensesHtml([s])}${exHtml((s.x ?? []).slice(0, 2))}</span></label>`).join('')}</div>
+    ${have ? '' : '<div class="col" id="pics" style="gap:8px"></div>'}
+    ${r.x?.length ? `<div class="col" style="gap:8px"><b>Câu ví dụ khác</b>${exHtml(r.x)}</div>` : ''}${famHtml(r.f ?? [])}
+    ${r.s.some((s) => s.ai) ? '<p class="soft small">Nghĩa và câu ví dụ trong các ô chọn do AI soạn sẵn trong bộ từ điển mở EVE, có thể có chỗ chưa chuẩn.</p>' : ''}
+    ${have ? '' : '<div class="row"><button class="main" data-act="save">Lưu vào sổ từ</button><button data-act="presave">Sửa trước khi lưu</button></div>'}</section>`;
+  return `<div class="col" style="max-width:820px;margin:auto"><h1 class="desk">Thêm từ</h1><div class="search"><form data-form="look"><input id="q" value="${esc(add.q)}" placeholder="Gõ từ tiếng Anh" aria-label="Từ tiếng Anh" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en"><button class="main">Tra từ</button></form><div class="sug" id="sug"></div></div>${out || '<p class="desk"><span class="soft">Từ điển có hơn 83.000 từ và cụm từ. Gõ dạng nào cũng được: went, children, studying.</span></p>'}</div>`;
+}
+function store(it) {
+  S.save(it); add = { q: '' }; draftRec = null;
+  toast(`Đã thêm “${it.w}”.`, 'Hoàn tác', () => { S.remove(it.id); render(); });
+  render(); $('#q')?.focus();
+}
+
+/* ---------- Sửa thẻ ---------- */
+let draft = null; // {it, isNew}
+const rowS = (s = {}) => `<div class="edit" data-row="s" data-g="${esc(s.g ?? '')}" data-i="${esc(s.i ?? '')}"><select aria-label="Từ loại">${[...new Set(['', ...Object.keys(POS), s.p ?? ''])].map((p) => `<option value="${esc(p)}" ${p === (s.p ?? '') ? 'selected' : ''}>${esc(pos(p) || 'Từ loại')}</option>`).join('')}</select><input class="v2" aria-label="Nghĩa tiếng Việt" placeholder="Nghĩa tiếng Việt" value="${esc(s.v ?? '')}"><button data-act="delrow">Xóa</button><textarea rows="2" aria-label="Nghĩa tiếng Anh" placeholder="Nghĩa tiếng Anh" lang="en">${esc(s.d ?? '')}</textarea></div>`;
+const rowX = (x = ['', '']) => `<div class="edit two2" data-row="x"><textarea style="grid-column:auto" rows="2" aria-label="Câu tiếng Anh" placeholder="Câu tiếng Anh" lang="en">${esc(x[0])}</textarea><textarea style="grid-column:auto" rows="2" aria-label="Bản dịch" placeholder="Bản dịch">${esc(x[1])}</textarea><button data-act="delrow">Xóa</button></div>`;
+function openEdit(it, isNew) {
+  draft = { it, isNew };
+  dlg.innerHTML = `<form class="col" data-form="edit"><h2>${isNew ? 'Thẻ mới' : 'Sửa thẻ'}</h2>
+    <div class="row"><div class="field grow"><label for="e-w">Từ</label><input id="e-w" value="${esc(it.w)}" ${isNew ? '' : 'readonly'} lang="en"></div><div class="field grow"><label for="e-us">Phiên âm Mỹ</label><input id="e-us" value="${esc(it.us)}"></div><div class="field grow"><label for="e-uk">Phiên âm Anh</label><input id="e-uk" value="${esc(it.uk)}"></div></div>
+    <b>Nghĩa</b><div class="col" id="e-s">${(it.s.length ? it.s : [{}]).map(rowS).join('')}</div><div><button type="button" data-act="adds">Thêm nghĩa</button></div>
+    <div class="col" id="e-pics" style="gap:8px"></div>
+    <b>Câu ví dụ</b><div class="col" id="e-x">${it.x.map(rowX).join('')}</div><div><button type="button" data-act="addx">Thêm câu</button></div>
+    <div class="field"><label for="e-f">Họ từ, cách nhau bằng dấu phẩy</label><input id="e-f" value="${esc(it.f.map((f) => f[0]).join(', '))}" lang="en"></div>
+    <div class="field"><label for="e-n">Ghi chú</label><textarea id="e-n" rows="2">${esc(it.note)}</textarea></div>
+    <p class="red" id="e-err" role="alert"></p>
+    <div class="row"><button class="main">Lưu thẻ</button><button type="button" data-act="close">Đóng</button>${isNew ? '' : '<button type="button" class="danger" style="margin-left:auto" data-act="delete">Xóa từ</button>'}</div></form>`;
+  dlg.querySelectorAll('[data-act=delrow]').forEach((b) => { b.type = 'button'; });
+  if (!dlg.open) dlg.showModal();
+  let pic = it.pic, by = it.by; draft.pic = () => ({ pic, by });
+  mountPicker($('#e-pics'), { get: () => pic, set: (r, b = null) => { pic = r; by = b; }, ctx: () => ({ word: $('#e-w').value.trim(), senses: it.s, family: it.f.map((f) => f[0]) }) });
+}
+function saveEdit() {
+  const { it, isNew } = draft, err = (m) => { $('#e-err').textContent = m; };
+  const now = S.items.get(it.id) ?? it, w = $('#e-w').value.trim();
+  const s = [...dlg.querySelectorAll('[data-row=s]')].map((r) => ({ p: $('select', r).value, v: $('input', r).value.trim(), d: $('textarea', r).value.trim(), g: r.dataset.g, i: r.dataset.i })).filter((x) => x.v || x.d);
+  const x = [...dlg.querySelectorAll('[data-row=x]')].map((r) => [...r.querySelectorAll('textarea')].map((t) => t.value.trim())).filter((e) => e[0]);
+  if (!w) return err('Hãy nhập từ tiếng Anh.');
+  if (!s.some((y) => y.v)) return err('Cần ít nhất một nghĩa tiếng Việt.');
+  s.sort((a, b) => !a.v - !b.v);
+  const f = $('#e-f').value.split(',').map((t) => t.trim()).filter(Boolean).map((t) => [t, it.f.find((o) => o[0] === t)?.[1] ?? '']);
+  const out = L.cleanItem({ ...(isNew ? it : now), w, us: $('#e-us').value.trim(), uk: $('#e-uk').value.trim(), s, x, f, note: $('#e-n').value.trim(), ...draft.pic(), up: Date.now() });
+  if (isNew && S.items.has(out.id)) return err('Từ này đã có trong sổ.');
+  dlg.close(); if (isNew) return store(out);
+  S.save({ ...out, id: it.id }); toast('Đã lưu thẻ.'); render();
+}
+
+/* ---------- Sổ từ ---------- */
+let find = '', sort = 'new', shown = 100;
+const status = (i) => { const c = i.srs.ev; if (!c) return 'Chưa học'; if (c.state !== 2) return 'Đang học'; const d = c.due - Date.now(); return c.due < L.endOfDay(Date.now()) ? 'Đến hạn' : 'Sau ' + L.span(d); };
+const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+function rows() {
+  const k = plain(find), by = { new: (a, b) => b.at - a.at, az: (a, b) => a.w.localeCompare(b.w), due: (a, b) => (a.srs.ev?.due ?? Infinity) - (b.srs.ev?.due ?? Infinity) || 0, hard: (a, b) => (b.srs.ev?.lapses ?? 0) + (b.srs.ve?.lapses ?? 0) - (a.srs.ev?.lapses ?? 0) - (a.srs.ve?.lapses ?? 0) };
+  const r = list().filter((i) => !k || plain(i.w + ' ' + i.s.map((s) => s.v).join(' ')).includes(k)).sort(by[sort]);
+  return r.length ? `<ul class="list">${r.slice(0, shown).map((i) => `<li><button data-act="edit" data-id="${esc(i.id)}"><b lang="en">${esc(i.w)}</b><span class="m">${esc(L.meaning(i))}</span><span class="tag">${status(i)}</span></button></li>`).join('')}</ul>${r.length > shown ? '<p style="padding-top:14px"><button data-act="more">Xem thêm</button></p>' : ''}` : `<p class="soft" style="padding:20px 0">Không có từ nào khớp “${esc(find)}”.</p>`;
+}
+const bookView = () => `<div class="col"><h1 class="desk">Sổ từ</h1>${S.items.size ? `<section class="plain"><div class="row" style="margin-bottom:10px"><input class="grow" style="width:auto" id="find" type="search" value="${esc(find)}" placeholder="Tìm theo từ hoặc nghĩa" aria-label="Tìm trong sổ"><select id="sort" style="width:auto" aria-label="Sắp xếp">${[['new', 'Mới thêm'], ['az', 'A đến Z'], ['due', 'Sắp đến hạn'], ['hard', 'Hay quên']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div id="rows">${rows()}</div></section>` : '<section class="sheet hero"><h2>Sổ chưa có từ nào</h2><div><a class="btn main" href="#them-tu">Thêm từ đầu tiên</a></div></section>'}</div>`;
+
+/* ---------- Game ---------- */
+let game = null, tick;
+const flagWrong = (ids) => ids.forEach((id) => { const i = S.items.get(id); if (i && !i.flag) S.save({ ...i, flag: true, up: Date.now() }); });
+const sec = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' giây';
+function startMatch() {
+  const p = L.weakest(list(), 6, Date.now()); if (p.length < 4) return;
+  game = { type: 'match', n: p.length, a: L.shuffle(p).map((i) => i.id), b: L.shuffle(p).map((i) => i.id), txt: Object.fromEntries(p.map((i) => [i.id, [i.w, L.meaning(i)]])), done: [], wrong: new Set(), sel: null, at: Date.now() };
+  render(); clearInterval(tick); tick = setInterval(() => { const c = $('#clock'); if (c && !game?.end) c.textContent = sec(Date.now() - game.at); else clearInterval(tick); }, 100);
+}
+function startQuiz() { const qs = L.quiz(list(), 10, Date.now()); if (qs.length) { game = { type: 'quiz', qs, k: 0, pick: null, wrong: new Set() }; render(); } }
+function tapMatch(side, id) {
+  if (game.bad || game.done.includes(id)) return;
+  if (!game.sel || game.sel[0] === side) { game.sel = game.sel?.[1] === id && game.sel[0] === side ? null : [side, id]; return render(); }
+  const [s0, id0] = game.sel; game.sel = null;
+  if (id0 === id) {
+    game.done.push(id);
+    if (game.done.length === game.n) {
+      game.end = Date.now() - game.at; flagWrong([...game.wrong]);
+      const best = S.settings.best ?? {}, k = 'match' + game.n; if (!best[k] || game.end < best[k]) { game.record = !!best[k]; S.configure({ best: { ...best, [k]: game.end } }); }
+    }
+    return render();
+  }
+  game.wrong.add(side === 'a' ? id : id0);
+  const g = game; g.bad = { [s0]: id0, [side]: id }; render(); setTimeout(() => { g.bad = null; if (game === g) render(); }, 450);
+}
+const wrongHtml = (ids) => ids.length ? `<div class="col" style="gap:8px"><b>Từ cần xem lại</b>${ids.map((id) => S.items.get(id)).filter(Boolean).map((i) => `<p><b lang="en">${esc(i.w)}</b>: ${esc(L.meaning(i))}</p>`).join('')}<p class="soft small">Các từ này được đưa vào mục ôn lại ở trang Ôn tập. Lịch ôn của bạn không bị thay đổi.</p></div>` : '<p>Không sai từ nào.</p>';
+function gameView() {
+  const pool = L.weakest(list(), Infinity, Date.now()).length;
+  if (!game) return `<div class="col"><h1 class="desk">Ôn từ bằng game</h1>${pool < 4 ? `<section class="sheet hero"><h2>Cần ít nhất 4 từ đã học</h2><p>Bạn đang có ${pool} từ có thể chơi. Game chỉ lấy từ bạn đã ôn ít nhất một lần và khác nghĩa nhau.</p><div class="row"><a class="btn main" href="#on-tap">Đi ôn tập</a><a class="btn" href="#them-tu">Thêm từ</a></div></section>`
+    : `<div class="games"><section class="sheet"><div class="col"><h2>Nối từ với nghĩa</h2><p>Ghép ${Math.min(6, pool)} cặp nhanh nhất có thể.</p>${S.settings.best?.['match' + Math.min(6, pool)] ? `<p class="soft">Kỷ lục: ${sec(S.settings.best['match' + Math.min(6, pool)])}</p>` : ''}</div><div><button class="main" data-act="match">Chơi nối từ</button></div></section><section class="sheet"><div class="col"><h2>Trắc nghiệm</h2><p>${Math.min(10, pool)} câu, mỗi câu 4 đáp án, hỏi xen kẽ hai chiều.</p></div><div><button class="main" data-act="quiz">Chơi trắc nghiệm</button></div></section></div><p class="desk"><span class="soft">Game ưu tiên từ bạn sắp quên và hay sai.</span></p>`}</div>`;
+  const again = (act) => `<div class="row"><button class="main" data-act="${act}">Chơi lại</button><button data-act="endgame">Chọn game khác</button></div>`;
+  if (game.type === 'match') {
+    if (game.end) return `<section class="sheet hero"><h1>${sec(game.end)}</h1>${game.record ? '<p><b>Kỷ lục mới.</b></p>' : ''}${wrongHtml([...game.wrong])}${again('match')}</section>`;
+    const btn = (side) => (id) => `<button class="${side === 'a' ? 'w' : ''} ${game.done.includes(id) ? 'gone' : game.bad?.[side] === id ? 'no' : game.sel?.[0] === side && game.sel[1] === id ? 'on' : ''}" data-act="tap" data-side="${side}" data-id="${esc(id)}">${esc(game.txt[id][side === 'a' ? 0 : 1])}</button>`;
+    return `<div class="col" style="max-width:820px;margin:auto"><div class="row desk"><h1>Nối từ</h1><span id="clock" style="margin-left:auto;font-variant-numeric:tabular-nums">${sec(Date.now() - game.at)}</span></div><section class="plain match"><div>${game.a.map(btn('a')).join('')}</div><div>${game.b.map(btn('b')).join('')}</div></section><div><button data-act="endgame">Thoát</button></div></div>`;
+  }
+  const q = game.qs[game.k];
+  if (!q) return `<section class="sheet hero"><h1>Đúng ${game.qs.length - game.wrong.size} trên ${game.qs.length} câu</h1>${wrongHtml([...game.wrong])}${again('quiz')}</section>`;
+  const it = S.items.get(q.id), ev = q.dir === 'ev', opts = q.options.map((id) => S.items.get(id)).filter(Boolean);
+  if (!it) { game.k++; return gameView(); }
+  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>Câu ${game.k + 1} trên ${game.qs.length}</span></div><div class="prog"><i style="width:${100 * game.k / game.qs.length}%"></i></div><section class="sheet card">${ev ? `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>` : `<h2 style="font-size:28px">${esc(L.meaning(it))}</h2><p class="soft">${esc(pos(it.s[0].p))}</p>${picHtml(it.pic, it.by)}`}
+    <div class="opts foot">${opts.map((o) => `<button ${game.pick ? 'disabled style="opacity:1"' : ''} class="${game.pick ? (o.id === q.id ? 'ok' : o.id === game.pick ? 'no' : '') : ''}" data-act="pick" data-id="${esc(o.id)}">${esc(ev ? L.meaning(o) : o.w)}${game.pick && o.id === q.id ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>${game.pick ? '<button class="main" data-act="nextq">Câu tiếp</button>' : ''}</section><div><button data-act="endgame">Thoát</button></div></div>`;
+}
+
+/* ---------- Cài đặt ---------- */
+let incoming = null;
+function setView() {
+  const s = S.settings, sel = (id, v, o) => `<select id="${id}">${o.map(([a, t]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`, chk = (id, v) => `<input type="checkbox" id="${id}" ${v ? 'checked' : ''}>`;
+  const where = { cloud: 'Sổ từ được lưu trong tài khoản claude.ai của bạn và đồng bộ giữa các thiết bị.', local: 'Sổ từ chỉ lưu trong trình duyệt này. Xóa dữ liệu trình duyệt là mất, hãy sao lưu thường xuyên.', none: 'Trình duyệt này không lưu được dữ liệu.', lost: 'Đang mất kết nối với nơi lưu trữ.' }[S.state.mode];
+  return `<div class="two"><div class="col"><h1 class="desk">Cài đặt</h1><section class="plain">
+    <div class="set"><label for="s-new">Từ mới mỗi ngày</label>${sel('s-new', s.newPerDay, [0, 5, 10, 15, 20, 30, 50].map((n) => [n, n]))}</div>
+    <div class="set"><label for="s-rev">Học cả chiều Việt → Anh<span class="soft small">Bắt đầu khi đã thuộc chiều Anh → Việt</span></label>${chk('s-rev', s.reverse)}</div>
+    <div class="set"><label for="s-ret">Mức nhớ mong muốn<span class="soft small">Cao hơn thì phải ôn nhiều hơn</span></label>${sel('s-ret', s.retention, [[0.8, '80%'], [0.85, '85%'], [0.9, '90%'], [0.95, '95%']])}</div>
+    <div class="set"><label for="s-acc">Giọng đọc</label>${sel('s-acc', s.accent, [['us', 'Mỹ'], ['uk', 'Anh']])}</div>
+    <div class="set" style="border:0"><label for="s-auto">Tự phát âm khi ôn</label>${chk('s-auto', s.autoplay)}</div></section></div>
+  <div class="col"><section class="plain col"><h2>Sao lưu</h2><p class="soft">${where}</p><button data-act="export">Tải file sao lưu</button><button data-act="copy">Sao chép nội dung sao lưu</button><label for="file">Khôi phục từ file</label><input type="file" id="file" accept=".json,application/json">${incoming ? `<p>${incoming.add.length} từ mới, ${incoming.update.length} từ cập nhật, ${incoming.same} từ giữ nguyên${incoming.broken ? `, ${incoming.broken} mục lỗi bị bỏ qua` : ''}.</p><div class="row"><button class="main" data-act="apply" ${incoming.add.length + incoming.update.length ? '' : 'disabled'}>Khôi phục</button><button data-act="cancelin">Hủy</button></div>` : ''}</section>
+  ${self.claude ? '' : '<section class="plain col"><h2>Dùng khi không có mạng</h2><p class="soft">Tải toàn bộ từ điển và kho hình, khoảng 60 MB.</p><button data-act="offline">Tải từ điển về máy</button></section>'}
+  <section class="desk small"><p class="soft">Lịch ôn: FSRS. Từ điển: <a style="color:inherit" href="https://github.com/quangnd159/eve-dictionary">EVE</a>, tổng hợp từ Wiktionary (CC BY-SA 4.0), FVDP của Hồ Ngọc Đức (GPL-2.0), Tatoeba (CC BY 2.0 FR), Open English WordNet (CC BY 4.0), CEFR-J, Octanove, wordfreq, CMUdict. Hình: <a style="color:inherit" href="https://mulberrysymbols.org">Mulberry Symbols</a> © Steve Lee và <a style="color:inherit" href="https://openmoji.org">OpenMoji</a> (đều CC BY-SA 4.0), đã nén lại.${self.claude ? '' : ' Ảnh chụp và file phát âm: Wikimedia Commons, từ bạn tìm được gửi tới trang này, tác giả ghi dưới ảnh trên thẻ.'} Phần nghĩa thông dụng do AI soạn sẵn.</p></section></div></div>`;
+}
+
+/* ---------- Điều hướng, sự kiện ---------- */
+const VIEWS = { 'on-tap': () => study ? studyView() : home(), 'them-tu': addView, 'so-tu': bookView, game: gameView, 'cai-dat': setView };
+const route = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'on-tap'; };
+function render() {
+  if (S.state.mode === 'loading') return;
+  const r = route(); main.innerHTML = VIEWS[r](); P.fill(main);
+  if (!dlg.open) picker = null;
+  if ($('#pics')) mountPicker($('#pics'), { get: () => add.pic, set: (x, b = null) => { add.pic = x; add.by = b; }, ctx: () => ({ word: add.rec.w, senses: picked().map((i) => add.rec.s[i]), family: (add.rec.f ?? []).map((f) => f[0]) }) });
+  document.querySelectorAll('nav a').forEach((a) => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+}
+function bar() { $('#status').textContent = S.state.error; }
+async function exportFile() {
+  const text = L.backup(list(), S.settings, Date.now()), d = new Date(), name = `o-ly-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+  if (self.claude) { const dl = await claude.use('downloads').catch(() => null); if (!dl) return toast('Không tải được file ở đây. Hãy dùng nút sao chép.'); return dl.save({ filename: name, data: text }).then(() => toast('Đã tạo file sao lưu.'), () => toast('Chưa lưu file sao lưu.')); }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+}
+const ACT = {
+  say: (b) => say(b.dataset.w, b.dataset.id === '*' ? draftRec : S.items.get(b.dataset.id)),
+  look: (b) => { if (dlg.open) dlg.close(); look(b.dataset.w); },
+  study: () => begin(null), studyflag: () => begin(list().filter((i) => i.flag).map((i) => i.id)),
+  pic: (b) => { const on = picker.get() === b.dataset.ref; picker.set(on ? '' : b.dataset.ref); picker.el.querySelectorAll('[data-act=pic]').forEach((x) => x.setAttribute('aria-pressed', !on && x === b)); },
+  morephoto: () => loadPhotos(picker.page + 1), rephoto: () => loadPhotos(picker.page),
+  hintq: (b) => { picker.q = $('#pic-q', picker.el).value = b.dataset.q; loadPics(); },
+  photo: async (b) => {
+    const k = picker, p = k.photos[+b.dataset.i]; b.classList.add('busy');
+    try { const d = await P.shrink(await W.blob(p.thumb)); if (picker !== k) return; k.set(d, p.by); k.el.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === b)); toast('Đã gắn ảnh vào thẻ.'); }
+    catch { toast('Không tải được ảnh này. Hãy chọn ảnh khác.'); } finally { b.classList.remove('busy'); }
+  },
+  ownpic: () => $('#pic-file', picker.el).click(),
+  show, undo, grade: (b) => grade(+b.dataset.g), endstudy: () => { study = null; render(); },
+  save: () => { const p = picked(); if (!p.length) return toast('Hãy chọn ít nhất một nghĩa.'); store(fromRec(add.rec, p)); },
+  presave: () => { const p = picked(); openEdit(fromRec(add.rec, p.length ? p : [0]), true); },
+  manual: () => openEdit(L.cleanItem({ w: add.q, at: Date.now(), up: Date.now() }), true),
+  edit: (b) => { const i = S.items.get(b.dataset.id); if (i) openEdit(i, false); },
+  adds: () => { $('#e-s').insertAdjacentHTML('beforeend', rowS()); $('#e-s').lastElementChild.querySelector('[data-act]').type = 'button'; },
+  addx: () => { $('#e-x').insertAdjacentHTML('beforeend', rowX()); $('#e-x').lastElementChild.querySelector('[data-act]').type = 'button'; },
+  delrow: (b) => b.closest('[data-row]').remove(), close: () => dlg.close(),
+  delete: () => { const old = S.items.get(draft.it.id); dlg.close(); S.remove(old.id); if (study?.cur?.id === old.id) advance(); else render(); toast(`Đã xóa “${old.w}”.`, 'Hoàn tác', () => { S.save({ ...old, up: Date.now() }); render(); }); },
+  more: () => { shown += 200; $('#rows').innerHTML = rows(); },
+  match: startMatch, quiz: startQuiz, endgame: () => { game = null; render(); }, tap: (b) => tapMatch(b.dataset.side, b.dataset.id),
+  pick: (b) => { if (game.pick) return; game.pick = b.dataset.id; const q = game.qs[game.k]; if (game.pick !== q.id) { game.wrong.add(q.id); flagWrong([q.id]); } render(); $('[data-act=nextq]')?.focus(); },
+  nextq: () => { game.k++; game.pick = null; render(); },
+  export: exportFile, copy: () => navigator.clipboard.writeText(L.backup(list(), S.settings, Date.now())).then(() => toast('Đã sao chép. Dán vào một file .json để giữ lại.'), () => toast('Trình duyệt không cho sao chép.')),
+  apply: () => { const all = [...incoming.add, ...incoming.update]; all.forEach(S.save); incoming = null; render(); toast(`Đã khôi phục ${all.length} từ.`); }, cancelin: () => { incoming = null; render(); },
+  offline: async (b) => { b.disabled = true; try { await D.downloadAll((k, n) => { b.textContent = `Đã tải ${Math.round(100 * k / n)}%`; }); await P.downloadAll(); b.textContent = navigator.serviceWorker?.controller ? 'Đã tải xong' : 'Tải lại trang rồi bấm lần nữa'; } catch { b.textContent = 'Lỗi mạng, bấm để thử lại'; b.disabled = false; } },
+};
+const FORM = { look: (f) => look($('input', f).value), quick: (f) => look($('input', f).value), answer: show, edit: saveEdit };
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act](b); else if ($('#sug')) $('#sug').textContent = ''; });
+document.addEventListener('submit', (e) => { e.preventDefault(); FORM[e.target.dataset.form]?.(e.target); });
+let picT;
+document.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/')); if (picker && f) { e.preventDefault(); ownPic(f); } });
+dlg.addEventListener('close', () => { picker = null; dlg.textContent = ''; if ($('#pics')) render(); });
+document.addEventListener('input', async (e) => {
+  if (e.target.id === 'pic-q') { clearTimeout(picT); picT = setTimeout(() => { if (picker) { picker.q = e.target.value.trim(); loadPics(); } }, 600); }
+  if (e.target.id === 'find') { find = e.target.value; $('#rows').innerHTML = rows(); }
+  if (e.target.id === 'q') { const v = add.q = e.target.value, w = await D.prefix(v).catch(() => []); if ($('#q')?.value === v && $('#sug') && !add.busy && document.activeElement?.id === 'q') $('#sug').innerHTML = w.map((x) => `<button data-act="look" data-w="${esc(x)}" lang="en">${esc(x)}</button>`).join(''); }
+});
+const SET = { 's-new': (t) => ({ newPerDay: +t.value }), 's-rev': (t) => ({ reverse: t.checked }), 's-ret': (t) => ({ retention: +t.value }), 's-acc': (t) => ({ accent: t.value }), 's-auto': (t) => ({ autoplay: t.checked }) };
+document.addEventListener('change', async (e) => {
+  const t = e.target; if (SET[t.id]) S.configure(SET[t.id](t));
+  if (t.id === 'pic-file') { ownPic(t.files[0]); t.value = ''; }
+  if (t.name === 'sense' && picker && !picker.q) loadPics();
+  if (t.id === 'sort') { sort = t.value; $('#rows').innerHTML = rows(); }
+  if (t.id === 'file' && t.files[0]) { try { incoming = L.restore(await t.files[0].text(), S.items); render(); } catch (x) { toast(x.message); t.value = ''; } }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'pic-q' && e.key === 'Enter') return e.preventDefault();
+  if (dlg.open || e.ctrlKey || e.metaKey || e.altKey || route() !== 'on-tap' || !study?.cur || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (!study.shown && study.cur.dir === 'ev' && (e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') { e.preventDefault(); show(); } else if (study.shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); grade(+e.key); }
+});
+addEventListener('hashchange', () => { if (route() !== 'game' && game?.end) game = null; render(); window.scrollTo(0, 0); if (route() === 'them-tu' && !add.busy && !add.rec) $('#q')?.focus(); });
+addEventListener('beforeunload', (e) => { if (S.pending()) e.preventDefault(); });
+// Dữ liệu từ thiết bị khác tới: chỉ vẽ lại khi người dùng không gõ, không ôn, không chơi
+const calm = () => !dlg.open && !game && !study && route() !== 'them-tu' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
+let loaded = false;
+const boot = (d) => {
+  if (d?.add) { add = d.add; draftRec = add.rec ?? null; }
+  S.start((what) => { bar(); if (what === 'data' && (!loaded || calm())) { const f = !loaded && S.state.mode !== 'loading'; if (f) loaded = true; render(); if (f && route() === 'them-tu') $('#q')?.focus(); } });
+};
+const hot = self.claude?.hot;
+hot?.snapshot?.(() => ({ add: add.busy ? { q: add.q } : add }));
+if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+self.speechSynthesis?.getVoices();
+setInterval(() => { if (calm() && route() === 'on-tap' && loaded) render(); }, 60000);
+if (!self.claude && 'serviceWorker' in navigator && self.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});

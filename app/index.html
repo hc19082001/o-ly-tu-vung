@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Ô Ly từ vựng</title>
+<meta name="claude:search" content="App học từ vựng tiếng Anh cho người Việt bằng thẻ ghi nhớ lặp lại ngắt quãng, tương tự Anki. Gõ một từ để điền sẵn nghĩa Việt, nghĩa Anh, phiên âm, phát âm, họ từ và câu ví dụ, rồi ôn theo lịch hoặc chơi game nối từ, trắc nghiệm. Giao diện như trang vở ô ly, mực tím, bút đỏ. English–Vietnamese vocabulary flashcards, spaced repetition.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#43277f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Literata:opsz,wght@7..72,600&family=Noto+Sans:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="logo" href="#on-tap">Ô Ly</a>
+  <nav aria-label="Các mục">
+    <a href="#on-tap">Ôn tập</a><a href="#them-tu">Thêm từ</a><a href="#so-tu">Sổ từ</a><a href="#game">Game</a><a href="#cai-dat">Cài đặt</a>
+  </nav>
+</header>
+<p id="status" role="status"></p>
+<main id="main" tabindex="-1"><p class="wait">Đang mở sổ từ…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+<script src="vendor/ts-fsrs-5.4.2.umd.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

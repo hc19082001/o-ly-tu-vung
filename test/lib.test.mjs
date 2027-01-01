@@ -1,0 +1,63 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
+globalThis.FSRS = createRequire(import.meta.url)('../app/vendor/ts-fsrs-5.4.2.umd.js');
+const L = await import('../app/lib.js');
+const T = new Date(2027, 0, 5, 9).getTime(), set = { ...L.DEFAULTS, newPerDay: 3 };
+const mk = (w, k = 0, v = 'nghĩa ' + w) => L.cleanItem({ w, s: [{ p: 'noun', v, d: '' }], at: T - 1000 + k, up: T });
+const learn = (i, t = T) => L.rate(L.rate(i, 'ev', 3, t), 'ev', 3, t + 11 * 6e4);
+test('giới hạn từ mới mỗi ngày', () => {
+  let its = ['a', 'b', 'c', 'd', 'e'].map((w, k) => mk(w, k)); let q = L.queue(its, set, T);
+  assert.deepEqual(q.fresh.map((e) => e.id), ['a', 'b', 'c']);
+  its[0] = L.rate(its[0], 'ev', 4, T); q = L.queue(its, set, T + 1); assert.equal(q.fresh.length, 2);
+  assert.equal(L.queue(its, set, T + L.DAY).fresh.filter((e) => e.dir === 'ev').length, 3);
+});
+test('quên thì gặp lại trong phiên, dễ thì giãn ngày', () => {
+  const again = L.rate(mk('a'), 'ev', 1, T); let q = L.queue([again], set, T + 1000);
+  assert.equal(q.learn.length, 0); assert.equal(q.next.id, 'a'); assert.ok(again.srs.ev.due - T <= 6e4);
+  const easy = L.rate(mk('a'), 'ev', 4, T); assert.ok(easy.srs.ev.due - T > 2 * L.DAY); assert.equal(L.queue([easy], set, T + 1000).next, null);
+});
+test('chiều Việt → Anh mở sau khi thuộc chiều xuôi, không cùng ngày', () => {
+  const i = learn(mk('a')); assert.equal(i.srs.ev.state, 2);
+  assert.equal(L.queue([i], set, T + 36e5).next, null);
+  assert.deepEqual(L.queue([i], set, T + L.DAY).fresh.map((e) => e.dir), ['ve']);
+  assert.equal(L.queue([i], { ...set, reverse: false }, T + L.DAY).next, null);
+});
+test('thẻ đến hạn trong ngày hiện từ đầu ngày; khoảng cách tăng dần', () => {
+  let i = learn(mk('a')), prev = 0;
+  for (let n = 0; n < 5; n++) { const due = i.srs.ev.due, day = L.startOfDay(due) + 1000; assert.equal(L.queue([i], { ...set, reverse: false }, day).review.length, 1); i = L.rate(i, 'ev', 3, due); const gap = i.srs.ev.due - due; assert.ok(gap > prev, `${gap} > ${prev}`); prev = gap; }
+  const lapse = L.rate(i, 'ev', 1, i.srs.ev.due); assert.equal(lapse.srs.ev.lapses, 1); assert.equal(lapse.srs.ev.state, 3);
+});
+test('chịu được JSON khứ hồi', () => { const i = JSON.parse(JSON.stringify(learn(mk('a')))); assert.deepEqual(L.cleanItem(i).srs, i.srs); assert.equal(L.preview(i, 'ev', T + L.DAY).length, 4); });
+test('chấm gõ từ', () => {
+  for (const [a, b, r] of [['Decide ', 'decide', 'right'], ['to decide', 'decide', 'right'], ['deside', 'decide', 'near'], ['', 'decide', 'wrong'], ['cat', 'car', 'wrong'], ['it’s', "it's", 'right'], ['well known', 'well-known', 'right']]) assert.equal(L.check(a, b), r, a);
+  assert.equal(L.mask('(lead to) to cause', 'lead'), '(… to) to cause');
+});
+test('gợi ý chính tả', () => assert.equal(L.spelling('enviroment', ['the', 'environment', 'enrolment'])[0], 'environment'));
+test('trắc nghiệm: 4 đáp án khác nghĩa, một đáp án đúng; chỉ từ đã học', () => {
+  const its = [...'abcdef'].map((w, k) => learn(mk(w, k))); its.push(learn(mk('g', 9, 'nghĩa a')), mk('h'));
+  for (let n = 0; n < 50; n++) for (const q of L.quiz(its, 10, T + L.DAY)) { assert.equal(new Set(q.options).size, 4); assert.ok(q.options.includes(q.id)); assert.ok(!q.options.includes('h')); assert.ok(!(q.options.includes('a') && q.options.includes('g'))); }
+  assert.deepEqual(L.quiz(its.slice(0, 3), 10, T), []);
+});
+test('sao lưu và khôi phục', () => {
+  const a = learn(mk('a')), b = mk('b'), txt = L.backup([a, b], set, T);
+  let r = L.restore(txt, new Map()); assert.equal(r.add.length, 2); assert.deepEqual(r.add[0].srs, a.srs);
+  r = L.restore(txt, new Map([['a', { ...a, up: a.up + 1 }], ['b', { ...b, up: 0 }]])); assert.deepEqual([r.add.length, r.update.length, r.same], [0, 1, 1]);
+  assert.throws(() => L.restore('{', new Map())); assert.throws(() => L.restore('{"items":[]}', new Map()));
+  assert.equal(L.restore(JSON.stringify({ app: 'o-ly', items: [null, { w: 'x', srs: { ev: { due: 'hack' } } }] }), new Map()).add[0].srs.ev, undefined);
+});
+const P = await import('../app/pics.js');
+test('gợi ý hình theo từ và theo nghĩa đã chọn', () => {
+  const p = P.prepare([['m-bank', 0, 'bank', '', 0], ['m-river', 0, 'river', '', 0], ['m-swim-to', 0, 'swim', '', 1], ['o-1', 0, 'goal', 'success,win', 0], ['m-after', 0, 'after', '', 0]]), ids = (c) => P.rank(p, c).map((x) => x.id);
+  assert.deepEqual(ids({ word: 'bank', senses: [{ p: 'noun', d: 'the land along the side of a river or lake' }] }), ['m-bank', 'm-river']);
+  assert.deepEqual(ids({ word: 'swimming' }), ['m-swim-to']); assert.deepEqual(ids({ word: 'achieve', syn: ['success'] }), ['o-1']);
+  assert.deepEqual(ids({ word: 'resilient', senses: [{ p: 'adjective', d: 'able to recover quickly after something difficult' }] }), []);
+});
+test('ảnh trên thẻ chỉ nhận mã hình hoặc ảnh bitmap', () => { const f = (pic) => L.cleanItem({ w: 'a', pic }).pic; assert.equal(f('m-bank'), 'm-bank'); assert.ok(f('data:image/jpeg;base64,AAAA')); for (const x of ['https://x/y.png', 'data:image/svg+xml,<svg/>', 'javascript:1', 3]) assert.equal(f(x), ''); });
+const W = await import('../app/photos.js');
+test('đọc kết quả Wikimedia Commons', () => {
+  const pg = (index, title, x = {}) => ({ index, title, imageinfo: [{ mime: 'image/jpeg', thumburl: 'https://upload.wikimedia.org/a.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:A.jpg', extmetadata: { Artist: { value: 'An' }, LicenseShortName: { value: 'CC BY 2.0' } }, ...x }] });
+  const r = W.parse({ query: { pages: [pg(2, 'File:B_c.jpg'), pg(1, 'File:A.jpg'), pg(3, 'File:Nude woman.jpg'), pg(4, 'File:X.jpg', { thumburl: 'https://evil.test/a.jpg' }), { index: 5, title: 'File:N.jpg' }] } }, (s) => s);
+  assert.deepEqual(r.map((x) => x.title), ['A', 'B c']); assert.deepEqual(r[0].by, ['An', 'CC BY 2.0', 'https://commons.wikimedia.org/wiki/File:A.jpg']);
+  assert.throws(() => W.parse({ error: { code: 'cirrussearch-too-busy-error' } }), (e) => e.busy); assert.deepEqual(W.parse({ batchcomplete: true }), []);
+  const f = (by) => L.cleanItem({ w: 'a', pic: 'm-bank', by }).by; assert.equal(f(['a', 'b', 'javascript:1']), null); assert.ok(f(r[0].by));
+  assert.deepEqual(P.hints('bank', [{ d: 'the land along the side of a river or lake' }]), ['land', 'river', 'lake']);
+});
