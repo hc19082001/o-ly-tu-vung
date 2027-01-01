@@ -5,6 +5,7 @@
 --ui:Lexend,"Segoe UI",system-ui,sans-serif;--word:Literata,Georgia,serif;--ipa:"Noto Sans","Segoe UI",sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{min-height:100%}
 body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.55 var(--ui);overflow-x:clip;padding-bottom:84px}
 h1,h2,h3,p{margin:0}h1,h2{font-weight:600;line-height:1.15;text-wrap:balance}h1{font-size:clamp(28px,5vw,40px)}h2{font-size:20px}
@@ -99,3 +100,4 @@ nav a{flex:1;text-align:center;padding:11px 2px;font-size:14px}
 .list button{grid-template-columns:minmax(0,1fr) auto}.list .m{grid-row:2;grid-column:1/-1}.games .sheet{min-height:0}.rates{bottom:54px;padding-bottom:14px}.edit button{order:1}.edit .v2{order:2!important}.edit.two2 button{order:3}.edit textarea{order:2}.pic{width:96px;height:96px}.match{gap:8px}.match button{padding:8px}.match .w{font-size:16px}.plain{padding:16px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#pic-msg:empty{display:none}

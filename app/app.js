@@ -56,9 +56,9 @@ let picker = null; // {el, ctx(), get(), set(ref), q, n}
 function mountPicker(el, o) {
   picker = { el, q: '', n: 0, ...o };
   el.innerHTML = `<b>Hình minh họa</b><p class="soft small">Bấm vào một hình để gắn vào thẻ, bấm lại để bỏ.</p><div class="pics" role="group" aria-label="Hình gợi ý"></div>
-    <div class="row"><input class="grow" style="width:auto" id="pic-q" placeholder="Tìm hình bằng tiếng Anh" aria-label="Tìm hình bằng tiếng Anh" autocomplete="off" autocapitalize="off" lang="en"><button type="button" data-act="ownpic">Dùng ảnh của bạn</button><input type="file" id="pic-file" accept="image/*" hidden></div>
+    <div class="row"><input class="grow" style="width:auto" id="pic-q" placeholder="Tìm bằng tiếng Anh hoặc dán link ảnh" aria-label="Tìm hình bằng tiếng Anh hoặc dán link ảnh" autocomplete="off" autocapitalize="off" lang="en"><button type="button" data-act="ownpic">Dùng ảnh của bạn</button><input type="file" id="pic-file" accept="image/*" hidden></div><p id="pic-msg" role="status"></p>
     ${self.claude ? '' : '<div class="row" id="hints"></div><b>Ảnh chụp</b><div class="pics photos" role="group" aria-label="Ảnh chụp từ Wikimedia Commons"></div><div class="row"><button type="button" data-act="morephoto" hidden>Xem thêm ảnh</button></div>'}
-    <p class="soft small">${self.claude ? 'Cần ảnh chụp thật' : 'Chưa ưng ý'}: <a id="pic-web" target="_blank" rel="noopener">tìm trên Google Hình ảnh</a>, sao chép ảnh rồi dán vào trang này.</p>`;
+    <p class="soft small">${self.claude ? 'Cần ảnh chụp thật' : 'Chưa ưng ý'}: <a id="pic-web" target="_blank" rel="noopener">tìm trên Google Hình ảnh</a>, sao chép ảnh${self.claude ? '' : ' hoặc link ảnh'} rồi dán vào trang này.</p>`;
   loadPics();
 }
 async function loadPhotos(page = 0) {
@@ -82,6 +82,16 @@ async function loadPics() {
   const cur = k.get(), refs = r.map((p) => [p.id, p.label]); if (cur && !refs.some((x) => x[0] === cur)) refs.unshift([cur, 'Hình đang chọn']);
   box.innerHTML = refs.map(([id, label]) => `<button type="button" data-act="pic" data-ref="${esc(id)}" aria-pressed="${id === cur}" title="${esc(label)}"><img data-pic="${esc(id)}" alt="${esc(label)}"></button>`).join('') || '<p>Chưa có hình phù hợp. Thử tìm bằng một từ gần nghĩa, hoặc dùng ảnh của bạn.</p>';
   P.fill(box);
+}
+async function linkPic(u) {
+  const k = picker, msg = $('#pic-msg', k.el), inp = $('#pic-q', k.el), typed = inp.value; k.n++;
+  if (self.claude && !u.startsWith('data:')) { msg.textContent = 'Trang này không tải được ảnh từ link. Hãy sao chép chính bức ảnh (chuột phải, Sao chép hình ảnh) rồi dán vào đây.'; return; }
+  msg.textContent = 'Đang tải ảnh từ link…';
+  try {
+    const d = await P.fromLink(u); if (picker !== k || inp.value !== typed) return;
+    k.set(d, null); k.q = inp.value = ''; await loadPics(); if (picker !== k) return;
+    msg.textContent = d.startsWith('https:') ? 'Đã gắn ảnh vào thẻ. Trang gốc không cho lưu bản sao, nên ảnh chỉ hiện khi có mạng và link còn hoạt động.' : 'Đã gắn ảnh vào thẻ.';
+  } catch { if (picker === k && inp.value === typed) msg.textContent = 'Không mở được ảnh từ link này. Có thể đây là link trang web, không phải link ảnh. Hãy sao chép chính bức ảnh rồi dán vào đây.'; }
 }
 async function ownPic(file) {
   const k = picker; if (!k || !file) return;
@@ -353,7 +363,7 @@ let picT;
 document.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/')); if (picker && f) { e.preventDefault(); ownPic(f); } });
 dlg.addEventListener('close', () => { picker = null; dlg.textContent = ''; if ($('#pics')) render(); });
 document.addEventListener('input', async (e) => {
-  if (e.target.id === 'pic-q') { clearTimeout(picT); picT = setTimeout(() => { if (picker) { picker.q = e.target.value.trim(); loadPics(); } }, 600); }
+  if (e.target.id === 'pic-q') { clearTimeout(picT); picT = setTimeout(() => { if (!picker || !picker.el.contains(e.target)) return; $('#pic-msg', picker.el).textContent = ''; const u = P.link(e.target.value); if (u) linkPic(u); else { picker.q = e.target.value.trim(); loadPics(); } }, 600); }
   if (e.target.id === 'find') { find = e.target.value; $('#rows').innerHTML = rows(); }
   if (e.target.id === 'q') { const v = add.q = e.target.value, w = await D.prefix(v).catch(() => []); if ($('#q')?.value === v && $('#sug') && !add.busy && document.activeElement?.id === 'q') $('#sug').innerHTML = w.map((x) => `<button data-act="look" data-w="${esc(x)}" lang="en">${esc(x)}</button>`).join(''); }
 });

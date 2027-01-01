@@ -40,22 +40,30 @@ export async function find(q, n) { return rank(await all(), { word: q }, n); }
 
 const urls = new Map();
 export async function url(ref) {
-  if (ref.startsWith('data:')) return ref;
+  if (/^(data|https):/.test(ref)) return ref;
   if (urls.has(ref)) return urls.get(ref);
   const p = (await all()).find((x) => x.id === ref); if (!p) return '';
   const svg = (await load(`p${String(p.n).padStart(3, '0')}.json`)).find((x) => x[0] === ref)[1];
   const u = 'data:image/svg+xml,' + encodeURIComponent(svg); urls.set(ref, u); return u;
 }
 // Điền ảnh cho mọi <img data-pic> trong một vùng
-export function fill(root) { root.querySelectorAll('img[data-pic]').forEach((im) => { const r = im.dataset.pic; url(r).then((u) => { if (u) im.src = u; else im.remove(); }, () => im.remove()); im.removeAttribute('data-pic'); }); }
+export function fill(root) { root.querySelectorAll('img[data-pic]').forEach((im) => { const r = im.dataset.pic; url(r).then((u) => { if (u) { im.referrerPolicy = 'no-referrer'; im.onerror = () => { im.replaceWith(Object.assign(document.createElement('span'), { className: 'soft small', textContent: 'Không tải được ảnh' })); }; im.src = u; } else im.remove(); }, () => im.remove()); im.removeAttribute('data-pic'); }); }
 // Thu nhỏ ảnh riêng còn cạnh dài 320px để sổ từ nhẹ
-export async function shrink(file) {
-  const src = URL.createObjectURL(file);
-  try {
-    const im = new Image(); im.src = src; await im.decode();
+export async function shrink(file) { const src = URL.createObjectURL(file); try { return await draw(src); } finally { URL.revokeObjectURL(src); } }
+const open = (src, cors) => new Promise((ok, no) => { const im = new Image(), t = setTimeout(() => no(new Error('timeout')), 15000); im.referrerPolicy = 'no-referrer'; if (cors) im.crossOrigin = 'anonymous'; im.onload = () => { clearTimeout(t); ok(im); }; im.onerror = () => { clearTimeout(t); no(new Error('image')); }; im.src = src; });
+// Link ảnh người dùng dán: trả về link thật của ảnh, hoặc '' nếu chữ đó không phải link
+export function link(s) {
+  s = s.trim(); if (/^data:image\/[\w.+-]+;base64,/i.test(s)) return s;
+  try { let u = new URL(s); if (/(^|\.)google\.[a-z.]+$/.test(u.hostname) && u.searchParams.get('imgurl')) u = new URL(u.searchParams.get('imgurl')); if (u.protocol === 'http:') u.protocol = 'https:'; return u.protocol === 'https:' ? u.href : ''; } catch { return ''; }
+}
+// Trang chứa ảnh cho phép sao chép thì lưu bản thu nhỏ vào thẻ; không cho thì chỉ lưu link
+export async function fromLink(u) {
+  try { return await draw(u); } catch { if (u.startsWith('data:') || u.length > 2000) throw new Error('image'); await open(u); return u; }
+}
+async function draw(src) {
+    const im = await open(src, src.startsWith('https:'));
     const k = Math.min(1, 320 / Math.max(im.naturalWidth, im.naturalHeight)) || 1, c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
     for (const q of [0.75, 0.55, 0.35]) { const d = c.toDataURL('image/jpeg', q); if (d.length < 40000 || q === 0.35) return d; }
-  } finally { URL.revokeObjectURL(src); }
 }
 export async function downloadAll() { const n = Math.max(...(await all()).map((p) => p.n)); await load('syn.json'); for (let i = 0; i <= n; i += 6) await Promise.all(Array.from({ length: Math.min(6, n + 1 - i) }, (_, k) => fetch(`pics/p${String(i + k).padStart(3, '0')}.json`).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }))); }

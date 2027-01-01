@@ -51,7 +51,7 @@ test('gợi ý hình theo từ và theo nghĩa đã chọn', () => {
   assert.deepEqual(ids({ word: 'swimming' }), ['m-swim-to']); assert.deepEqual(ids({ word: 'achieve', syn: ['success'] }), ['o-1']);
   assert.deepEqual(ids({ word: 'resilient', senses: [{ p: 'adjective', d: 'able to recover quickly after something difficult' }] }), []);
 });
-test('ảnh trên thẻ chỉ nhận mã hình hoặc ảnh bitmap', () => { const f = (pic) => L.cleanItem({ w: 'a', pic }).pic; assert.equal(f('m-bank'), 'm-bank'); assert.ok(f('data:image/jpeg;base64,AAAA')); for (const x of ['https://x/y.png', 'data:image/svg+xml,<svg/>', 'javascript:1', 3]) assert.equal(f(x), ''); });
+test('ảnh trên thẻ chỉ nhận mã hình hoặc ảnh bitmap', () => { const f = (pic) => L.cleanItem({ w: 'a', pic }).pic; assert.equal(f('m-bank'), 'm-bank'); assert.ok(f('data:image/jpeg;base64,AAAA')); assert.ok(f('https://x.com/y.png?q=tbn:A')); for (const x of ['http://x/y.png', 'https://x/"onerror=1', 'data:image/svg+xml,<svg/>', 'javascript:1', 3]) assert.equal(f(x), ''); });
 const W = await import('../app/photos.js');
 test('đọc kết quả Wikimedia Commons', () => {
   const pg = (index, title, x = {}) => ({ index, title, imageinfo: [{ mime: 'image/jpeg', thumburl: 'https://upload.wikimedia.org/a.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:A.jpg', extmetadata: { Artist: { value: 'An' }, LicenseShortName: { value: 'CC BY 2.0' } }, ...x }] });
@@ -60,4 +60,9 @@ test('đọc kết quả Wikimedia Commons', () => {
   assert.throws(() => W.parse({ error: { code: 'cirrussearch-too-busy-error' } }), (e) => e.busy); assert.deepEqual(W.parse({ batchcomplete: true }), []);
   const f = (by) => L.cleanItem({ w: 'a', pic: 'm-bank', by }).by; assert.equal(f(['a', 'b', 'javascript:1']), null); assert.ok(f(r[0].by));
   assert.deepEqual(P.hints('bank', [{ d: 'the land along the side of a river or lake' }]), ['land', 'river', 'lake']);
+});
+test('nhận ra link ảnh', () => {
+  const g = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9&s'; assert.equal(P.link(' ' + g + ' '), g);
+  assert.equal(P.link('https://www.google.com/imgres?imgurl=https%3A%2F%2Fa.com%2Fb.jpg&x=1'), 'https://a.com/b.jpg'); assert.equal(P.link('http://a.com/b.jpg'), 'https://a.com/b.jpg');
+  for (const x of ['river bank', 'resilient', 'javascript:alert(1)', 'file:///a.png', '']) assert.equal(P.link(x), '');
 });

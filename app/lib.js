@@ -130,7 +130,7 @@ export function quiz(items, n, now, rnd = Math.random) {
 
 const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
 const num = (x) => Number.isFinite(x) ? x : 0;
-const cleanPic = (p) => typeof p === 'string' && (/^[mo]-[\w-]{1,80}$/.test(p) || (p.length < 90000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p))) ? p : '';
+const cleanPic = (p) => typeof p === 'string' && (/^[mo]-[\w-]{1,80}$/.test(p) || (p.length <= 2000 && /^https:\/\/[^\s"'<>]+$/.test(p)) || (p.length < 90000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p))) ? p : '';
 export function cleanItem(r) {
   if (!r || typeof r !== 'object' || !str(r.w, 80).trim()) return null;
   const pairs = (a, x, y, n) => (Array.isArray(a) ? a : []).filter(Array.isArray).map((p) => [str(p[0], x), str(p[1], y)]).filter((p) => p[0]).slice(0, n);

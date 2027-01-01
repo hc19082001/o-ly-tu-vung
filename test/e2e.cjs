@@ -29,11 +29,19 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   await p.locator('.photos button').nth(1).click(); await p.getByText('Đã gắn ảnh vào thẻ').waitFor(); await p.locator('#hints').scrollIntoViewIfNeeded(); await snap(p, 'm-photo'); await noWide('ảnh chụp'); await p.click('[data-act=save]');
   await p.goto(url + '#on-tap'); await p.click('[data-act=study]'); await p.evaluate(() => 0); await p.goto(url + '#so-tu'); await p.locator('.list button', { hasText: 'river' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src^="data:image/jpeg"]').waitFor();
   const it = await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('o-ly', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('c:river'); g.onsuccess = () => ok(g.result); }; })); assert.deepEqual(it.by, ['Lan Anh', 'CC BY-SA 4.0', 'https://commons.wikimedia.org/wiki/File:P.jpg']); await p.click('[data-act=delete]'); await p.goto(url + '#on-tap'); await p.click('[data-act=endstudy]');
+  // Dán link ảnh: trang không cho sao chép (lưu link), trang cho sao chép (lưu bản thu nhỏ), link hỏng
+  const png = fs.readFileSync(path.join(root, 'icon-192.png'));
+  await ctx.route(/gstatic\.com\/images|open\.test|dead\.test/, (r) => { const u = r.request().url(); if (u.includes('dead')) return r.fulfill({ status: 404, body: '' }); r.fulfill({ headers: { 'content-type': 'image/png', 'access-control-allow-origin': u.includes('open.test') ? '*' : 'https://none.test' }, body: png }); });
+  await addWord('mortgage', false); await p.locator('.word').waitFor(); const G = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTWzAR&s';
+  await p.fill('#pic-q', 'https://dead.test/a.jpg'); await p.getByText('Không mở được ảnh từ link này').waitFor(); assert.ok(!asked.some((q) => q.startsWith('http')));
+  await p.fill('#pic-q', 'https://open.test/a.png'); await p.locator('.pics [aria-pressed=true] img[src^="data:image/jpeg"]').waitFor();
+  await p.fill('#pic-q', G); await p.locator(`.pics [aria-pressed=true] img[src="${G}"]`).waitFor(); await p.locator('#pic-msg').scrollIntoViewIfNeeded(); await snap(p, 'm-link'); await noWide('link ảnh');
+  await p.click('[data-act=presave]'); await p.locator(`#e-pics [aria-pressed=true] img[src="${G}"]`).waitFor(); await p.click('dialog [data-act=close]');
   // Hình: gợi ý theo nghĩa, tìm, chọn, ảnh riêng
   await addWord('apple', false); await p.locator('.pics img[src]').first().waitFor(); await p.locator('.pics').first().scrollIntoViewIfNeeded(); await p.locator('.pics button').first().click(); assert.equal(await p.locator('.pics [aria-pressed=true]').count(), 1); await p.waitForTimeout(300); await snap(p, 'm-pics'); await noWide('hình');
   await p.fill('#pic-q', 'cat'); await p.locator('.pics img[alt=cat]').first().waitFor(); assert.equal(await p.locator('.pics [aria-pressed=true]').count(), 1); await p.click('[data-act=save]');
   await p.goto(url + '#so-tu'); await p.locator('.list button', { hasText: 'apple' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src]').waitFor();
-  await p.setInputFiles('#pic-file', path.join(root, 'icon-512.png')); await p.getByText('Đã gắn ảnh').waitFor(); await p.click('dialog .main'); await p.reload(); await p.locator('.list button', { hasText: 'apple' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src^="data:image/jpeg"]').waitFor(); await p.click('[data-act=delete]');
+  await p.setInputFiles('#pic-file', path.join(root, 'icon-512.png')); await p.getByText('Đã gắn ảnh').waitFor(); await p.click('dialog .main'); await p.getByText('Đã lưu thẻ').waitFor(); await p.waitForTimeout(300); await p.reload(); await p.locator('.list button', { hasText: 'apple' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src^="data:image/jpeg"]').waitFor(); await p.click('[data-act=delete]');
   for (const w of ['decide', 'bank', 'achieve']) await addWord(w);
   await addWord('decide', false); await p.getByText('Từ này đã có trong sổ').waitFor();
   await p.fill('#q', 'reli'); await p.locator('#sug button').first().waitFor(); assert.match(await p.locator('#sug').innerText(), /religion|religious/);
@@ -85,5 +93,5 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   await d1.goto(url + '#so-tu'); await d1.getByText(/Sau \d+ ngày/).waitFor();
   assert.ok(await d1.evaluate(() => Object.keys(JSON.parse(localStorage.fakedb)).some((k) => k === 'data/users/u1/lists/cards/resilient')));
   await d1.emulateMedia({ colorScheme: 'dark' }); await d1.goto(url + '#them-tu'); await d1.fill('#q', 'decide'); await d1.press('#q', 'Enter'); await d1.locator('.word').waitFor(); await snap(d1, 'd-dark');
-  assert.deepEqual(errs, []); await b.close(); srv.close(); console.log('E2E đạt');
+  assert.deepEqual(errs.filter((e) => !/none\.test/.test(e)), []); /* lỗi CORS giả lập là cố ý */ await b.close(); srv.close(); console.log('E2E đạt');
 })().catch((e) => { console.error(e.message.slice(0, 1500), e.stack.match(/e2e.cjs:\d+/g), errs); process.exit(1); });
