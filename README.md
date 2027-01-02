@@ -29,3 +29,7 @@ App gọi thẳng từ trình duyệt, không cần khóa hay máy chủ:
 
 - Bing: địa chỉ ảnh thu nhỏ theo từ khóa (`tse1.mm.bing.net/th?q=…`). Địa chỉ này không có bộ lọc an toàn kiểm chứng được, app chỉ tự bỏ qua một số từ nhạy cảm. Đây không phải API được Microsoft công bố, có thể ngừng chạy bất cứ lúc nào. Ảnh thường có bản quyền, chỉ nên dùng để tự học.
 - Wikimedia Commons: API chính thức, dùng khi xem thêm hoặc khi Bing không trả lời.
+
+## Từ theo trình độ
+
+`app/dict/levels.json` dùng cho phần gợi ý từ mới, dựng bằng `python3 tools/build_levels.py` sau khi dựng từ điển.

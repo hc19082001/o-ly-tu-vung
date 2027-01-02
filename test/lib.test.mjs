@@ -71,3 +71,24 @@ test('nghĩa của họ từ theo đúng từ loại', () => {
   assert.deepEqual(L.famMeaning(r, 'verb'), { p: 'verb', v: 'B; C' }); assert.deepEqual(L.famMeaning(r, ''), { p: 'noun', v: 'A; B' });
   assert.equal(L.famMeaning(r, 'adverb').v, 'A; B'); assert.equal(L.famMeaning(undefined, 'noun').v, '');
 });
+
+const word = (w, v, o = {}) => L.cleanItem({ w, s: [{ p: 'noun', v }], x: [[`I see the ${w} here.`, 'Tôi thấy nó.']], f: [], at: 1, up: 1, ...o });
+test('chỗ trống trong câu ví dụ', () => {
+  assert.deepEqual(L.blank('She decided to go.', 'decide'), ['She ', 'decided', ' to go.']);
+  assert.deepEqual(L.blank('The boxes fell.', 'box'), ['The ', 'boxes', ' fell.']);
+  assert.equal(L.blank('He cares about a card.', 'car'), null); assert.equal(L.blank('A dog and a dog.', 'dog'), null); assert.equal(L.blank('He gave it up.', 'give up'), null);
+  assert.deepEqual(L.blank('Never give up!', 'give up'), ['Never ', 'give up', '!']);
+});
+test('bài luyện tập', () => {
+  const now = Date.now(), its = ['apple', 'river', 'house', 'tree', 'bank', 'give up', 'ox', 'stone'].map((w, i) => L.rate(word(w, 'nghĩa ' + i), 'ev', 3, now));
+  const t = L.drill('test', its, 8, now); assert.equal(t.length, 8); assert.equal(new Set(t.map((q) => q.id)).size, 8); assert.deepEqual([...new Set(t.map((q) => q.k))].sort(), ['cloze', 'listen', 'pick', 'type']);
+  for (const q of t.filter((q) => q.k === 'pick')) { assert.equal(q.options.length, 4); assert.ok(q.options.includes(q.id)); }
+  const sp = L.drill('spell', its, 10, now); assert.equal(sp.length, 7); assert.ok(sp.every((q) => q.t.join('') !== q.id.replace('-', '')));
+  assert.deepEqual(L.drill('test', its.slice(0, 3), 10, now), []); assert.deepEqual(L.letters('zoo').sort(), ['o', 'o', 'z']);
+});
+test('bài học từ mới', () => {
+  const f = ['apple', 'river', 'house', 'tree', 'ox'].map((w, i) => word(w, 'nghĩa ' + i)), q = L.lesson(f, []);
+  for (const w of f) { const ks = q.filter((x) => x.id === w.id).map((x) => x.k); assert.deepEqual(ks, w.w === 'ox' ? ['intro', 'pick', 'type'] : ['intro', 'pick', 'spell', 'type']); }
+  assert.deepEqual(L.lesson([f[0]], []).map((x) => x.k), ['intro', 'spell', 'type']);
+  assert.deepEqual([0, 1, 2, 5].map(L.lessonGrade), [3, 2, 1, 1]); assert.equal(L.fresh([...f, L.rate(word('new', 'x'), 'ev', 3, 1)]).length, 5);
+});

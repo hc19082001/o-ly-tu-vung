@@ -10,7 +10,7 @@ const POS = { noun: 'danh từ', verb: 'động từ', adjective: 'tính từ', 
 const pos = (p) => POS[p] || p;
 const list = () => [...S.items.values()];
 const SAY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
-const sayBtn = (w, rec = '') => `<button class="say" data-act="say" data-w="${esc(w)}" data-id="${esc(rec)}" aria-label="Nghe phát âm ${esc(w)}">${SAY}</button>`;
+const sayBtn = (w, rec = '', hide = false) => `<button class="say" data-act="say" data-w="${esc(w)}" data-id="${esc(rec)}" aria-label="${hide ? 'Nghe lại' : 'Nghe phát âm ' + esc(w)}">${SAY}</button>`;
 
 /* ---------- Phát âm ---------- */
 const AUDIO = 'https://upload.wikimedia.org/wikipedia/commons/';
@@ -141,7 +141,7 @@ function studyView() {
   const { cur } = study, it = cur && S.items.get(cur.id);
   if (!it) {
     const flagged = study.only;
-    return `<section class="sheet hero"><h1>${study.done ? 'Xong lượt ôn này' : 'Hết thẻ cần ôn'}</h1><p>${study.done ? `Bạn đã trả lời ${study.done} thẻ.` : ''} ${flagged ? '' : 'Thẻ tiếp theo sẽ tự hiện khi đến hạn.'}</p><div class="row"><button class="main" data-act="endstudy">Về trang ôn tập</button><a class="btn" href="#game">Chơi game</a>${study.undo ? '<button data-act="undo">Hoàn tác thẻ vừa rồi</button>' : ''}</div></section>`;
+    return `<section class="sheet hero"><h1>${study.done ? 'Xong lượt ôn này' : 'Hết thẻ cần ôn'}</h1><p>${study.done ? `Bạn đã trả lời ${study.done} thẻ.` : ''} ${flagged ? '' : 'Thẻ tiếp theo sẽ tự hiện khi đến hạn.'}</p><div class="row"><button class="main" data-act="endstudy">Về trang ôn tập</button><a class="btn" href="#game">Luyện tập</a>${study.undo ? '<button data-act="undo">Hoàn tác thẻ vừa rồi</button>' : ''}</div></section>`;
   }
   famFill(it.f); // tra từ lúc còn ở mặt trước để lật thẻ là có ngay
   const left = study.only ? study.only.length : L.queue(list(), S.settings, Date.now()).total, ve = cur.dir === 've', c = it.srs[cur.dir];
@@ -164,14 +164,14 @@ function studyView() {
 const SEED = ['resilient', 'decide', 'environment', 'achieve', 'give up'];
 function home() {
   const all = list(), q = L.queue(all, S.settings, Date.now()), flag = all.filter((i) => i.flag);
-  if (!all.length) return `<section class="sheet hero"><h1>Trang đầu của sổ từ</h1><p>Gõ một từ tiếng Anh. Nghĩa, phiên âm, họ từ và câu ví dụ sẽ được điền sẵn.</p><form class="row" data-form="quick"><input class="grow" style="width:auto" id="quick" aria-label="Từ tiếng Anh" placeholder="Ví dụ: resilient" autocomplete="off" autocapitalize="off" lang="en"><button class="main">Tra từ</button></form><div class="chips">${SEED.map((w) => `<button data-act="look" data-w="${w}" lang="en">${w}</button>`).join('')}</div></section>`;
+  if (!all.length) return `<section class="sheet hero"><h1>Trang đầu của sổ từ</h1><p>Gõ một từ tiếng Anh. Nghĩa, phiên âm, họ từ và câu ví dụ sẽ được điền sẵn.</p><form class="row" data-form="quick"><input class="grow" style="width:auto" id="quick" aria-label="Từ tiếng Anh" placeholder="Ví dụ: resilient" autocomplete="off" autocapitalize="off" lang="en"><button class="main">Tra từ</button></form><div class="chips">${SEED.map((w) => `<button data-act="look" data-w="${w}" lang="en">${w}</button>`).join('')}</div><p>Chưa biết học từ nào? <a href="#game">Chọn từ theo trình độ</a></p></section>`;
   const upcoming = all.flatMap((i) => L.DIRS.filter((d) => d === 'ev' || S.settings.reverse).map((d) => i.srs[d]?.due)).filter((t) => t > Date.now()).sort((a, b) => a - b)[0];
   const known = all.filter((i) => i.srs.ev?.state === 2 && i.srs.ev.stability >= 21).length;
   return `<div class="two"><section class="sheet hero">${q.total
     ? `<h1>Thẻ cần ôn hôm nay</h1><div class="big">${q.total}</div><div class="counts"><span><b>${q.review.length}</b>đến hạn</span><span><b>${q.learn.length + q.later.length}</b>đang học</span><span><b>${q.fresh.length}</b>mới</span></div><div><button class="main" data-act="study">Bắt đầu ôn</button></div>`
-    : `<h1>Hôm nay đã ôn xong</h1><p>${upcoming ? `Thẻ tiếp theo đến hạn sau ${L.span(upcoming - Date.now())}.` : 'Thêm từ mới để tiếp tục.'}</p><div class="row"><a class="btn main" href="#them-tu">Thêm từ mới</a><a class="btn" href="#game">Chơi game</a></div>`}</section>
+    : `<h1>Hôm nay đã ôn xong</h1><p>${upcoming ? `Thẻ tiếp theo đến hạn sau ${L.span(upcoming - Date.now())}.` : 'Thêm từ mới để tiếp tục.'}</p><div class="row"><a class="btn main" href="#them-tu">Thêm từ mới</a><a class="btn" href="#game">Luyện tập</a></div>`}</section>
   <div class="col"><form class="plain col" data-form="quick"><label for="quick">Thêm từ mới</label><input id="quick" placeholder="Gõ từ tiếng Anh" autocomplete="off" autocapitalize="off" lang="en"><button class="main">Tra từ</button></form>
-  ${flag.length ? `<div class="plain col"><h2>${flag.length} từ bạn vừa sai trong game</h2><p class="soft" lang="en">${esc(flag.slice(0, 6).map((i) => i.w).join(', '))}${flag.length > 6 ? '…' : ''}</p><button data-act="studyflag">Ôn lại các từ này</button></div>` : ''}
+  ${flag.length ? `<div class="plain col"><h2>${flag.length} từ bạn vừa sai khi luyện tập</h2><p class="soft" lang="en">${esc(flag.slice(0, 6).map((i) => i.w).join(', '))}${flag.length > 6 ? '…' : ''}</p><button data-act="studyflag">Ôn lại các từ này</button></div>` : ''}
   <div class="desk counts" style="padding:6px 4px"><span><b>${all.length}</b><span class="soft">từ trong sổ</span></span><span><b>${known}</b><span class="soft">từ đã nhớ lâu</span></span></div></div></div>`;
 }
 
@@ -188,9 +188,9 @@ async function look(q) {
   if (add !== mine) return;
   add.busy = false; draftRec = add.rec; if (route() === 'them-tu') render(); window.scrollTo({ top: 0 });
 }
-const fromRec = (r, idx) => {
+const fromRec = (r, idx, pic = add.pic, by = add.by) => {
   const s = idx.map((i) => r.s[i]), x = [...s.flatMap((y) => y.x ?? []), ...(r.x ?? [])].filter((e, i, a) => a.findIndex((o) => o[0] === e[0]) === i).slice(0, 6);
-  return L.cleanItem({ ...r, s, x, srs: {}, intro: {}, note: '', pic: add.pic, by: add.by, at: Date.now(), up: Date.now() });
+  return L.cleanItem({ ...r, s, x, srs: {}, intro: {}, note: '', pic, by, at: Date.now(), up: Date.now() });
 };
 const picked = () => [...main.querySelectorAll('[name=sense]:checked')].map((c) => +c.value);
 function addView() {
@@ -261,7 +261,7 @@ function rows() {
 }
 const bookView = () => `<div class="col"><h1 class="desk">Sổ từ</h1>${S.items.size ? `<section class="plain"><div class="row" style="margin-bottom:10px"><input class="grow" style="width:auto" id="find" type="search" value="${esc(find)}" placeholder="Tìm theo từ hoặc nghĩa" aria-label="Tìm trong sổ"><select id="sort" style="width:auto" aria-label="Sắp xếp">${[['new', 'Mới thêm'], ['az', 'A đến Z'], ['due', 'Sắp đến hạn'], ['hard', 'Hay quên']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div id="rows">${rows()}</div></section>` : '<section class="sheet hero"><h2>Sổ chưa có từ nào</h2><div><a class="btn main" href="#them-tu">Thêm từ đầu tiên</a></div></section>'}</div>`;
 
-/* ---------- Game ---------- */
+/* ---------- Luyện tập ---------- */
 let game = null, tick;
 const flagWrong = (ids) => ids.forEach((id) => { const i = S.items.get(id); if (i && !i.flag) S.save({ ...i, flag: true, up: Date.now() }); });
 const sec = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' giây';
@@ -270,7 +270,58 @@ function startMatch() {
   game = { type: 'match', n: p.length, a: L.shuffle(p).map((i) => i.id), b: L.shuffle(p).map((i) => i.id), txt: Object.fromEntries(p.map((i) => [i.id, [i.w, L.meaning(i)]])), done: [], wrong: new Set(), sel: null, at: Date.now() };
   render(); clearInterval(tick); tick = setInterval(() => { const c = $('#clock'); if (c && !game?.end) c.textContent = sec(Date.now() - game.at); else clearInterval(tick); }, 100);
 }
-function startQuiz() { const qs = L.quiz(list(), 10, Date.now()); if (qs.length) { game = { type: 'quiz', qs, k: 0, pick: null, wrong: new Set() }; render(); } }
+const LEVELS = { A1: 'mới bắt đầu', A2: 'cơ bản', B1: 'trung cấp', B2: 'trung cấp trên', C1: 'cao cấp', C2: 'thành thạo' };
+const NAMES = { quiz: 'Trắc nghiệm', listen: 'Nghe và gõ', cloze: 'Điền từ vào câu', spell: 'Xếp chữ cái', test: 'Bài kiểm tra', learn: 'Học từ mới' };
+function startDrill(mode, n = 10) {
+  const qs = L.drill(mode, list(), n, Date.now()); if (!qs.length) return toast('Chưa đủ từ cho dạng này. Hãy ôn thêm vài từ nữa.');
+  game = { type: 'drill', mode, n, qs, total: qs.length, k: 0, wrong: new Set() }; ready();
+}
+function startLesson(words) {
+  game = { type: 'drill', mode: 'learn', words: words.map((w) => w.id), qs: L.lesson(words, list()), k: 0, wrong: new Set(), miss: {} }; ready();
+}
+function ready() { // vào một câu mới
+  while (game.qs[game.k] && !S.items.get(game.qs[game.k].id)) game.k++;
+  const q = game.qs[game.k]; Object.assign(game, { verdict: '', typed: '', pick: null, put: [] });
+  if (!q) finish();
+  render(); window.scrollTo(0, 0); if (!q) return;
+  const it = S.items.get(q.id);
+  if (q.k === 'listen' || (S.settings.autoplay && (q.k === 'intro' || (q.k === 'pick' && q.dir === 'ev')))) say(it.w, it, q.k !== 'listen');
+  ($('#ans') ?? $('.card [data-act=next]') ?? main).focus({ preventScroll: true });
+}
+function finish() {
+  game.end = true; if (game.mode !== 'learn') return;
+  for (const id of game.words) { const it = S.items.get(id); if (it && !it.srs.ev) S.save(L.rate(it, 'ev', L.lessonGrade(game.miss[id] ?? 0), Date.now(), S.settings)); }
+}
+function answer(ok, verdict) {
+  const q = game.qs[game.k], it = S.items.get(q.id); if (game.verdict) return;
+  game.verdict = verdict ?? (ok ? 'right' : 'wrong');
+  if (!ok) {
+    game.wrong.add(q.id);
+    if (game.mode === 'learn') { game.miss[q.id] = (game.miss[q.id] ?? 0) + 1; if ((q.again ?? 0) < 2) game.qs.push({ ...q, again: (q.again ?? 0) + 1 }); } else flagWrong([q.id]);
+  }
+  if (S.settings.autoplay && (q.k !== 'pick' || q.dir === 've')) say(it.w, it, true);
+  render(); $('[data-act=next]')?.focus({ preventScroll: true }); $('.after')?.scrollIntoView({ block: 'nearest' });
+}
+function typeAnswer(text) {
+  const q = game.qs[game.k], it = S.items.get(q.id); game.typed = text; if (!text.trim()) return answer(false, 'blank');
+  const r = q.k === 'cloze' && L.check(text, q.c[1]) === 'right' ? 'right' : L.check(text, it.w); answer(r === 'right', r);
+}
+function putLetter(i) {
+  const q = game.qs[game.k]; if (game.verdict || q?.k !== 'spell' || game.put.includes(i)) return;
+  game.put.push(i);
+  if (game.put.length === q.t.length) { const got = game.put.map((x) => q.t[x]).join(''), it = S.items.get(q.id); game.typed = got; return answer(got === it.w.toLowerCase().replace(/[^a-z]/g, '')); }
+  render();
+}
+/* Chọn từ mới theo trình độ */
+async function chooseLevel(level) {
+  const g = game = { type: 'choose', level, cand: [], busy: true }; S.configure({ level }); render();
+  try {
+    const have = new Set([...S.items.keys(), ...(S.settings.known ?? [])]), all = (await D.levels())[level];
+    g.rest = L.shuffle(all.filter((w) => !have.has(L.idOf(w))).slice(0, 60)); while (g.cand.length < 5 && g.rest.length) await pull(g);
+  } catch { g.err = true; }
+  g.busy = false; if (game === g) render();
+}
+async function pull(g, at = g.cand.length) { while (g.rest.length) { const r = (await D.lookup(g.rest.pop()))?.rec; if (r?.s[0]?.v) { g.cand[at] = r; return true; } } return false; }
 function tapMatch(side, id) {
   if (game.bad || game.done.includes(id)) return;
   if (!game.sel || game.sel[0] === side) { game.sel = game.sel?.[1] === id && game.sel[0] === side ? null : [side, id]; return render(); }
@@ -287,22 +338,48 @@ function tapMatch(side, id) {
   const g = game; g.bad = { [s0]: id0, [side]: id }; render(); setTimeout(() => { g.bad = null; if (game === g) render(); }, 450);
 }
 const wrongHtml = (ids) => ids.length ? `<div class="col" style="gap:8px"><b>Từ cần xem lại</b>${ids.map((id) => S.items.get(id)).filter(Boolean).map((i) => `<p><b lang="en">${esc(i.w)}</b>: ${esc(L.meaning(i))}</p>`).join('')}<p class="soft small">Các từ này được đưa vào mục ôn lại ở trang Ôn tập. Lịch ôn của bạn không bị thay đổi.</p></div>` : '<p>Không sai từ nào.</p>';
+const card = (h, p, btn, extra = '') => `<section class="sheet"><div class="col"><h2>${h}</h2><p>${p}</p>${extra}</div><div class="row">${btn}</div></section>`;
+function hubView() {
+  const pool = L.weakest(list(), Infinity, Date.now()), n = pool.length, nf = L.fresh(list()).length, b = S.settings.best?.['match' + Math.min(6, n)], lv = S.settings.level ?? 'B1';
+  const play = (m, t) => `<button class="main" data-act="drill" data-m="${m}">${t}</button>`, nc = pool.filter((i) => L.clozes(i).length).length, ns = pool.filter((i) => L.spellable(i.w)).length;
+  return `<div class="col" style="gap:20px"><h1 class="desk">Luyện tập</h1><div class="games">${card('Học từ mới', 'Mỗi bài 5 từ: xem nghĩa, chọn nghĩa, xếp chữ rồi tự gõ. Học xong, từ vào lịch ôn.', `${nf ? `<button class="main" data-act="lesson">Học ${Math.min(5, nf)} từ trong sổ</button>` : ''}<button class="${nf ? '' : 'main'}" data-act="level" data-l="${lv}">Chọn từ theo trình độ</button>`, nf ? `<p class="soft">Sổ của bạn có ${nf} từ chưa học.</p>` : '')}
+    ${n < 4 ? card('Kiểm tra từ cũ', `Cần ít nhất 4 từ đã học và khác nghĩa nhau. Bạn đang có ${n} từ.`, '<a class="btn" href="#on-tap">Đi ôn tập</a>') : card('Kiểm tra từ cũ', 'Trộn trắc nghiệm, nghe, điền câu và tự gõ. Chấm điểm ở cuối bài.', `${play('test', `Kiểm tra ${Math.min(10, n)} câu`)}${n > 10 ? `<button data-act="drill" data-m="test" data-n="20">${Math.min(20, n)} câu</button>` : ''}`)}</div>
+    ${n < 4 ? '' : `<h2 class="desk">Game</h2><div class="games g3">${card('Nối từ với nghĩa', `Ghép ${Math.min(6, n)} cặp nhanh nhất có thể.`, '<button class="main" data-act="match">Chơi nối từ</button>', b ? `<p class="soft">Kỷ lục: ${sec(b)}</p>` : '')}${card('Trắc nghiệm', 'Mỗi câu 4 đáp án, hỏi xen kẽ hai chiều.', play('quiz', 'Chơi trắc nghiệm'))}${card('Nghe và gõ', 'Nghe phát âm rồi gõ lại từ.', play('listen', 'Chơi nghe và gõ'))}${nc ? card('Điền từ vào câu', 'Điền từ còn thiếu trong câu ví dụ.', play('cloze', 'Chơi điền từ')) : ''}${ns ? card('Xếp chữ cái', 'Xếp các chữ cái bị xáo trộn thành từ.', play('spell', 'Chơi xếp chữ')) : ''}</div><p class="desk"><span class="soft">Kiểm tra và game ưu tiên từ bạn sắp quên và hay sai. Lịch ôn không thay đổi, từ sai được đưa vào mục ôn lại.</span></p>`}</div>`;
+}
+function chooseView() {
+  const g = game;
+  return `<div class="col" style="max-width:820px;margin:auto"><h1 class="desk">Chọn từ mới</h1><section class="sheet col"><div class="chips" role="group" aria-label="Trình độ">${Object.entries(LEVELS).map(([l, t]) => `<button data-act="level" data-l="${l}" aria-pressed="${l === g.level}" class="${l === g.level ? 'on' : ''}" title="${t}">${l}</button>`).join('')}</div><p class="soft">${g.level}: ${LEVELS[g.level]}. Bấm “Đã biết” để đổi từ khác.</p>
+    ${g.busy ? '<p>Đang chọn từ…</p>' : g.err ? '<p class="red">Không tải được từ điển. Kiểm tra mạng rồi chọn lại trình độ.</p>' : !g.cand.length ? '<p>Bạn đã có hết từ ở trình độ này. Hãy chọn trình độ khác.</p>' : `<ul class="list new">${g.cand.map((r, i) => `<li><div><b lang="en">${esc(r.w)}</b> <span class="tag">${esc(pos(r.s[0].p))}</span><br>${esc(r.s[0].v)}</div><button data-act="known" data-i="${i}" aria-label="Đã biết từ ${esc(r.w)}">Đã biết</button></li>`).join('')}</ul><div><button class="main" data-act="learnnew">Học ${g.cand.length} từ này</button></div><p class="soft small">Các từ này sẽ được thêm vào sổ từ. Nghĩa thông dụng do AI soạn sẵn trong từ điển EVE.</p>`}</section><div><button data-act="endgame">Quay lại</button></div></div>`;
+}
+function drillView() {
+  const g = game, q = g.qs[g.k];
+  if (g.end || !q) {
+    if (g.mode === 'learn') return `<section class="sheet hero"><h1>Đã học ${g.words.length} từ</h1><div class="col" style="gap:8px">${g.words.map((id) => S.items.get(id)).filter(Boolean).map((i) => `<p><b lang="en">${esc(i.w)}</b>: ${esc(L.meaning(i))}${i.srs.ev ? ` <span class="soft">(ôn lại sau ${L.span(Math.max(0, i.srs.ev.due - Date.now()))})</span>` : ''}</p>`).join('')}</div><div class="row"><button class="main" data-act="endgame">Xong</button><a class="btn" href="#on-tap">Đi ôn tập</a></div></section>`;
+    const ok = g.total - g.wrong.size; return `<section class="sheet hero"><h1>Đúng ${ok} trên ${g.total} câu</h1>${g.mode === 'test' ? `<p class="big">${Math.round(100 * ok / g.total)}%</p>` : ''}${wrongHtml([...g.wrong])}<div class="row"><button class="main" data-act="drill" data-m="${g.mode}" data-n="${g.n}">Làm lượt mới</button><button data-act="endgame">Chọn bài khác</button></div></section>`;
+  }
+  const it = S.items.get(q.id), done = g.verdict, mean = `<h2 style="font-size:28px">${esc(L.meaning(it))}</h2><p class="soft">${esc(pos(it.s[0].p))}</p>`;
+  const form = (label) => done ? '' : `<form class="foot col" data-form="drill"><label for="ans">${label}</label><input id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="en"><div class="row"><button class="main">Kiểm tra</button><button type="button" data-act="giveup">Không nhớ</button></div></form>`;
+  let body = '';
+  if (q.k === 'intro') body = `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div><div class="withpic"><div class="col">${sensesHtml(it.s.slice(0, 2))}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 2))}<div class="foot"><button class="main" style="width:100%" data-act="next">Tiếp tục</button></div>`;
+  else if (q.k === 'pick') { const ev = q.dir === 'ev'; body = `${ev ? `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>` : mean + picHtml(it.pic, it.by)}<div class="opts foot">${q.options.map((id) => S.items.get(id)).filter(Boolean).map((o) => `<button ${done ? 'disabled style="opacity:1"' : ''} class="${done ? (o.id === q.id ? 'ok' : o.id === g.pick ? 'no' : '') : ''}" data-act="pick" data-id="${esc(o.id)}">${esc(ev ? L.meaning(o) : o.w)}${done && o.id === q.id ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>`; }
+  else if (q.k === 'listen') body = `<h2>Nghe và gõ lại từ</h2><div>${sayBtn(it.w, it.id, true).replace('class="say"', 'class="say bigsay"')}</div>${form('Từ bạn nghe được')}`;
+  else if (q.k === 'type') body = `${mean}${picHtml(it.pic, it.by)}${form('Gõ từ tiếng Anh')}`;
+  else if (q.k === 'cloze') body = `<p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${done ? esc(q.c[1]) : `<span aria-hidden="true">${esc(q.c[1][0])}______</span>`}</span>${esc(q.c[2])}</p><p class="soft">${esc(q.c[3])}</p>${form(`Từ còn thiếu, bắt đầu bằng chữ ${esc(q.c[1][0])}`)}`;
+  else if (q.k === 'spell') { let n = 0; const on = g.put.map((i) => q.t[i]); body = `${mean}${picHtml(it.pic, it.by)}<div class="slots" aria-label="Chữ đã xếp" lang="en">${[...it.w].map((c) => /[a-z]/i.test(c) ? `<span>${esc(on[n++] ?? '')}</span>` : `<i>${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join('')}</div>${done ? '' : `<div class="foot col"><div class="tiles">${q.t.map((c, i) => `<button data-act="tile" data-i="${i}" ${g.put.includes(i) ? 'disabled' : ''} lang="en">${esc(c)}</button>`).join('')}</div><div class="row"><button data-act="untile" ${g.put.length ? '' : 'disabled'}>Xóa chữ cuối</button><button data-act="giveup">Không nhớ</button></div></div>`}`; }
+  const said = esc(g.typed.trim()), msg = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${said}”`, wrong: q.k === 'pick' ? 'Chưa đúng' : `Chưa đúng, bạn ${q.k === 'spell' ? 'xếp' : 'gõ'} “${said}”`, blank: 'Đáp án' }[done];
+  const after = done ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p>${q.k === 'pick' ? '' : `<div class="row"><span class="word" style="font-size:32px" lang="en">${esc(it.w)}</span>${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>${q.k === 'listen' || q.k === 'cloze' ? `<p>${esc(L.meaning(it))}</p>` : ''}`}<button class="main" data-act="next">Câu tiếp</button></div>` : '';
+  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${NAMES[g.mode]}, ${g.mode === 'learn' ? 'bước' : 'câu'} ${g.k + 1} trên ${g.qs.length}</span></div><div class="prog"><i style="width:${100 * g.k / g.qs.length}%"></i></div><section class="sheet card">${body}${after}</section><div><button data-act="endgame">Thoát</button></div></div>`;
+}
 function gameView() {
-  const pool = L.weakest(list(), Infinity, Date.now()).length;
-  if (!game) return `<div class="col"><h1 class="desk">Ôn từ bằng game</h1>${pool < 4 ? `<section class="sheet hero"><h2>Cần ít nhất 4 từ đã học</h2><p>Bạn đang có ${pool} từ có thể chơi. Game chỉ lấy từ bạn đã ôn ít nhất một lần và khác nghĩa nhau.</p><div class="row"><a class="btn main" href="#on-tap">Đi ôn tập</a><a class="btn" href="#them-tu">Thêm từ</a></div></section>`
-    : `<div class="games"><section class="sheet"><div class="col"><h2>Nối từ với nghĩa</h2><p>Ghép ${Math.min(6, pool)} cặp nhanh nhất có thể.</p>${S.settings.best?.['match' + Math.min(6, pool)] ? `<p class="soft">Kỷ lục: ${sec(S.settings.best['match' + Math.min(6, pool)])}</p>` : ''}</div><div><button class="main" data-act="match">Chơi nối từ</button></div></section><section class="sheet"><div class="col"><h2>Trắc nghiệm</h2><p>${Math.min(10, pool)} câu, mỗi câu 4 đáp án, hỏi xen kẽ hai chiều.</p></div><div><button class="main" data-act="quiz">Chơi trắc nghiệm</button></div></section></div><p class="desk"><span class="soft">Game ưu tiên từ bạn sắp quên và hay sai.</span></p>`}</div>`;
+  if (!game) return hubView();
+  if (game.type === 'choose') return chooseView();
+  if (game.type === 'drill') return drillView();
   const again = (act) => `<div class="row"><button class="main" data-act="${act}">Chơi lại</button><button data-act="endgame">Chọn game khác</button></div>`;
   if (game.type === 'match') {
     if (game.end) return `<section class="sheet hero"><h1>${sec(game.end)}</h1>${game.record ? '<p><b>Kỷ lục mới.</b></p>' : ''}${wrongHtml([...game.wrong])}${again('match')}</section>`;
     const btn = (side) => (id) => `<button class="${side === 'a' ? 'w' : ''} ${game.done.includes(id) ? 'gone' : game.bad?.[side] === id ? 'no' : game.sel?.[0] === side && game.sel[1] === id ? 'on' : ''}" data-act="tap" data-side="${side}" data-id="${esc(id)}">${esc(game.txt[id][side === 'a' ? 0 : 1])}</button>`;
     return `<div class="col" style="max-width:820px;margin:auto"><div class="row desk"><h1>Nối từ</h1><span id="clock" style="margin-left:auto;font-variant-numeric:tabular-nums">${sec(Date.now() - game.at)}</span></div><section class="plain match"><div>${game.a.map(btn('a')).join('')}</div><div>${game.b.map(btn('b')).join('')}</div></section><div><button data-act="endgame">Thoát</button></div></div>`;
   }
-  const q = game.qs[game.k];
-  if (!q) return `<section class="sheet hero"><h1>Đúng ${game.qs.length - game.wrong.size} trên ${game.qs.length} câu</h1>${wrongHtml([...game.wrong])}${again('quiz')}</section>`;
-  const it = S.items.get(q.id), ev = q.dir === 'ev', opts = q.options.map((id) => S.items.get(id)).filter(Boolean);
-  if (!it) { game.k++; return gameView(); }
-  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>Câu ${game.k + 1} trên ${game.qs.length}</span></div><div class="prog"><i style="width:${100 * game.k / game.qs.length}%"></i></div><section class="sheet card">${ev ? `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>` : `<h2 style="font-size:28px">${esc(L.meaning(it))}</h2><p class="soft">${esc(pos(it.s[0].p))}</p>${picHtml(it.pic, it.by)}`}
-    <div class="opts foot">${opts.map((o) => `<button ${game.pick ? 'disabled style="opacity:1"' : ''} class="${game.pick ? (o.id === q.id ? 'ok' : o.id === game.pick ? 'no' : '') : ''}" data-act="pick" data-id="${esc(o.id)}">${esc(ev ? L.meaning(o) : o.w)}${game.pick && o.id === q.id ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>${game.pick ? '<button class="main" data-act="nextq">Câu tiếp</button>' : ''}</section><div><button data-act="endgame">Thoát</button></div></div>`;
 }
 
 /* ---------- Cài đặt ---------- */
@@ -360,14 +437,23 @@ const ACT = {
   delrow: (b) => b.closest('[data-row]').remove(), close: () => dlg.close(),
   delete: () => { const old = S.items.get(draft.it.id); dlg.close(); S.remove(old.id); if (study?.cur?.id === old.id) advance(); else render(); toast(`Đã xóa “${old.w}”.`, 'Hoàn tác', () => { S.save({ ...old, up: Date.now() }); render(); }); },
   more: () => { shown += 200; $('#rows').innerHTML = rows(); },
-  match: startMatch, quiz: startQuiz, endgame: () => { game = null; render(); }, tap: (b) => tapMatch(b.dataset.side, b.dataset.id),
-  pick: (b) => { if (game.pick) return; game.pick = b.dataset.id; const q = game.qs[game.k]; if (game.pick !== q.id) { game.wrong.add(q.id); flagWrong([q.id]); } render(); $('[data-act=nextq]')?.focus(); },
-  nextq: () => { game.k++; game.pick = null; render(); },
+  match: startMatch, drill: (b) => startDrill(b.dataset.m, +b.dataset.n || 10), lesson: () => startLesson(L.fresh(list()).slice(0, 5)), endgame: () => { game = null; render(); }, tap: (b) => tapMatch(b.dataset.side, b.dataset.id),
+  pick: (b) => { if (game.verdict) return; game.pick = b.dataset.id; answer(game.pick === game.qs[game.k].id); },
+  next: () => { game.k++; ready(); }, giveup: () => answer(false, 'blank'),
+  tile: (b) => putLetter(+b.dataset.i), untile: () => { game.put.pop(); render(); },
+  level: (b) => chooseLevel(b.dataset.l),
+  known: async (b) => {
+    const g = game, i = +b.dataset.i, r = g.cand[i]; if (g.lock) return; g.lock = true; b.disabled = true;
+    S.configure({ known: [...(S.settings.known ?? []), L.idOf(r.w)].slice(-3000) });
+    if (!await pull(g, i).catch(() => false)) g.cand.splice(i, 1);
+    g.lock = false; if (game === g) { render(); main.querySelector(`[data-act=known][data-i="${i}"]`)?.focus(); }
+  },
+  learnnew: () => { if (game.lock) return; const its = game.cand.map((r) => fromRec(r, [0], '', null)); its.forEach(S.save); startLesson(its); },
   export: exportFile, copy: () => navigator.clipboard.writeText(L.backup(list(), S.settings, Date.now())).then(() => toast('Đã sao chép. Dán vào một file .json để giữ lại.'), () => toast('Trình duyệt không cho sao chép.')),
   apply: () => { const all = [...incoming.add, ...incoming.update]; all.forEach(S.save); incoming = null; render(); toast(`Đã khôi phục ${all.length} từ.`); }, cancelin: () => { incoming = null; render(); },
   offline: async (b) => { b.disabled = true; try { await D.downloadAll((k, n) => { b.textContent = `Đã tải ${Math.round(100 * k / n)}%`; }); await P.downloadAll(); b.textContent = navigator.serviceWorker?.controller ? 'Đã tải xong' : 'Tải lại trang rồi bấm lần nữa'; } catch { b.textContent = 'Lỗi mạng, bấm để thử lại'; b.disabled = false; } },
 };
-const FORM = { look: (f) => look($('input', f).value), quick: (f) => look($('input', f).value), answer: show, edit: saveEdit };
+const FORM = { look: (f) => look($('input', f).value), quick: (f) => look($('input', f).value), answer: show, edit: saveEdit, drill: () => typeAnswer($('#ans').value) };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act](b); else if ($('#sug')) $('#sug').textContent = ''; });
 document.addEventListener('submit', (e) => { e.preventDefault(); FORM[e.target.dataset.form]?.(e.target); });
 let picT;
@@ -387,6 +473,10 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'file' && t.files[0]) { try { incoming = L.restore(await t.files[0].text(), S.items); render(); } catch (x) { toast(x.message); t.value = ''; } }
 });
 document.addEventListener('keydown', (e) => {
+  if (!dlg.open && !e.ctrlKey && !e.metaKey && !e.altKey && route() === 'game' && game?.type === 'drill' && !game.verdict && game.qs[game.k]?.k === 'spell') {
+    if (e.key === 'Backspace') { e.preventDefault(); game.put.pop(); render(); } else if (/^[a-z]$/i.test(e.key)) { const i = game.qs[game.k].t.findIndex((c, j) => c === e.key.toLowerCase() && !game.put.includes(j)); if (i >= 0) putLetter(i); }
+    return;
+  }
   if (e.target.id === 'pic-q' && e.key === 'Enter') return e.preventDefault();
   if (dlg.open || e.ctrlKey || e.metaKey || e.altKey || route() !== 'on-tap' || !study?.cur || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if (!study.shown && study.cur.dir === 'ev' && (e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') { e.preventDefault(); show(); } else if (study.shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); grade(+e.key); }

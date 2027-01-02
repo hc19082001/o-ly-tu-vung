@@ -74,8 +74,38 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   await p.click(`[data-side=a][data-id="${ids[0]}"]`); await p.click(`[data-side=b][data-id="${ids[1]}"]`); await p.waitForTimeout(600);
   for (const id of ids) { await p.click(`[data-side=a][data-id="${id}"]`); await p.click(`[data-side=b][data-id="${id}"]`); }
   await p.getByText('Từ cần xem lại').waitFor(); await p.click('[data-act=endgame]');
-  await p.click('[data-act=quiz]'); for (let i = 0; i < 7; i++) { await p.locator('.opts button').first().click(); if (!i) await snap(p, 'm-quiz'); await p.click('[data-act=nextq]'); }
+  await snap(p, 'm-hub'); await noWide('luyện tập'); await p.click('[data-m=quiz]'); for (let i = 0; i < 7; i++) { await p.locator('.opts button').first().click(); if (!i) await snap(p, 'm-quiz'); await p.click('[data-act=next]'); }
   await p.getByText(/Đúng \d trên 7 câu/).waitFor();
+  // Các dạng mới: trả lời đúng theo dữ liệu đã lưu, riêng câu đầu của mỗi dạng bỏ qua
+  const db = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('o-ly', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').getAll(); g.onsuccess = () => ok(g.result.filter((x) => x.w)); }; }));
+  const solve = async () => { // trả lời đúng câu đang hiện
+    const its = await db(), h = async () => { const v = await p.locator('.card h2').first().innerText(); return its.find((i) => i.s[0].v === v).w; };
+    if (await p.locator('.opts').count()) { const ev = await p.locator('.card > .word').count(), w = ev ? await p.locator('.card > .word').innerText() : await h(), it = its.find((i) => i.w === w); await p.click(`.opts [data-id="${it.id}"]`); }
+    else if (await p.locator('.tiles').count()) { const w = await h(); for (const c of w.toLowerCase().replace(/[^a-z]/g, '')) await p.keyboard.press(c); }
+    else if (await p.locator('.sent').count()) { const s = await p.locator('.sent').innerText(), [a, z] = s.split(/.______/), x = its.flatMap((i) => i.x).find((e) => e[0].startsWith(a) && e[0].endsWith(z) && e[0].length > a.length + z.length)[0]; await p.fill('#ans', x.slice(a.length, x.length - z.length)); await p.keyboard.press('Enter'); }
+    else if (await p.locator('.bigsay').count()) { await p.fill('#ans', await p.locator('.bigsay').getAttribute('data-w')); await p.keyboard.press('Enter'); }
+    else { await p.fill('#ans', await h()); await p.keyboard.press('Enter'); }
+    await p.getByText('Đúng rồi').waitFor();
+  };
+  for (const m of ['test', 'listen', 'cloze', 'spell']) {
+    await p.goto(url + '#game'); if (await p.locator('.card,.hero').count()) await p.click('[data-act=endgame]');
+    await p.click(`[data-m=${m}]`); await snap(p, 'm-' + m); await noWide(m); let n = 0;
+    while (!(await p.getByText(/Đúng \d+ trên/).count())) { if (!n++ && await p.locator('[data-act=giveup]').count()) { await p.click('[data-act=giveup]'); if (m !== 'test') await snap(p, 'm-' + m + '2'); } else await solve(); await p.click('[data-act=next]'); }
+    console.log(m, n, await p.locator('.hero h1').innerText()); if (m === 'test') await snap(p, 'm-test2');
+  }
+  await p.click('[data-act=endgame]');
+  // Học từ mới theo trình độ: chọn, đổi từ đã biết, sai một lần, học xong vào lịch ôn
+  const had = (await db()).length; await p.click('[data-act=level]'); await p.locator('.list.new li').nth(4).waitFor(); await p.click('[data-act=level][data-l=A2]'); await p.locator('.list.new li').nth(4).waitFor();
+  const w0 = await p.locator('.list.new b').first().innerText(); await p.locator('[data-act=known]').first().click(); await p.waitForFunction((w) => document.querySelector('.list.new b')?.textContent !== w, w0); await snap(p, 'm-level'); await noWide('chọn từ');
+  const five = await p.locator('.list.new b').allInnerTexts(); assert.ok(!five.includes(w0)); await p.click('[data-act=learnnew]'); await snap(p, 'm-intro'); let steps = 0, missed = '';
+  while (!(await p.getByText('Đã học 5 từ').count())) {
+    if (!(await p.locator('.opts,.tiles,#ans').count())) await p.click('[data-act=next]');
+    else { if (!missed && await p.locator('.tiles').count()) { missed = await p.locator('.card h2').innerText(); await p.click('[data-act=giveup]'); } else await solve(); await p.click('[data-act=next]'); }
+    assert.ok(++steps < 30);
+  }
+  await snap(p, 'm-learned'); { const now = await db(), got = now.filter((i) => five.includes(i.w)); assert.equal(now.length, had + 5); assert.ok(got.every((i) => i.srs.ev.reps === 1)); assert.deepEqual(got.map((i) => i.log[0][2]).sort(), [2, 3, 3, 3, 3]); console.log('học', five.join(', '), steps, 'bước'); }
+  for (const w of five) { await p.goto(url + '#so-tu'); await p.fill('#find', w); await p.locator('.list button').filter({ has: p.locator(`b:text-is("${w}")`) }).click(); await p.click('[data-act=delete]'); }
+  await p.fill('#find', '');
   await p.goto(url + '#on-tap'); await p.click('[data-act=endstudy]'); await p.click('[data-act=studyflag]'); await p.click('[data-act=show]'); await p.click('[data-g="3"]');
   // Chiều ngược sau một ngày
   await p.click('[data-act=endstudy]').catch(() => {}); await p.evaluate(() => __skip(864e5)); await p.reload(); await p.click('[data-act=study]');

@@ -19,10 +19,11 @@ export async function lookup(q) {
   if (r?.of) { const b = await raw(r.of.toLowerCase()); return b && { rec: b, from: w }; }
   return r && { rec: r };
 }
+export const levels = () => load('levels.json');
 export const words = () => load('words.json');
 export async function prefix(q, n = 7) { const w = clean(q); return w.length < 2 ? [] : (await words()).filter((x) => x.toLowerCase().startsWith(w)).slice(0, n); }
 export async function downloadAll(step) {
   const n = (await load('index.json')).length; let done = 0, next = 0;
-  await words();
+  await Promise.all([words(), levels()]);
   await Promise.all(Array.from({ length: 6 }, async () => { while (next < n) { const r = await fetch('dict/' + file(next++)); if (!r.ok) throw new Error('HTTP ' + r.status); await r.arrayBuffer(); step(++done, n); } }));
 }

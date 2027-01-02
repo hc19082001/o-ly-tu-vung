@@ -133,6 +133,42 @@ export function quiz(items, n, now, rnd = Math.random) {
   });
 }
 
+/* ---------- Luyện tập ---------- */
+// Câu ví dụ có đúng một chỗ chứa từ (kể cả dạng chia đều): trả về phần trước, dạng cần điền, phần sau
+export function blank(text, w) {
+  const end = /e$/i.test(w) ? '(?:s|d|r|st)?' : /(?:[sxzo]|ch|sh)$/i.test(w) ? '(?:es|ed|ing|er|est)?' : '(?:s|ed|ing|er|est)?';
+  const m = [...text.matchAll(new RegExp(`(?<![\\w-])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${end}(?![\\w-])`, 'gi'))];
+  return m.length === 1 ? [text.slice(0, m[0].index), m[0][0], text.slice(m[0].index + m[0][0].length)] : null;
+}
+export const clozes = (it) => it.x.flatMap(([en, vi]) => { const b = blank(en, it.w); return b && vi ? [[...b, vi]] : []; });
+export const spellable = (w) => /^[a-z]+(?:[ '-][a-z]+)*$/i.test(w) && (w.match(/[a-z]/gi).length >= 3) && w.length <= 14;
+export function letters(w, rnd = Math.random) { const a = [...w.toLowerCase()].filter((c) => /[a-z]/.test(c)); if (new Set(a).size < 2) return a; for (;;) { const s = shuffle(a, rnd); if (s.join() !== a.join()) return s; } }
+export function choices(it, pool, rnd = Math.random) {
+  const seen = new Set([norm(meaning(it))]), same = (o) => o.s[0].p === it.s[0].p;
+  const other = shuffle(pool.filter((o) => o.id !== it.id && meaning(o)), rnd).sort((a, b) => same(b) - same(a)).filter((o) => !seen.has(norm(meaning(o))) && seen.add(norm(meaning(o))));
+  return shuffle([it, ...other.slice(0, 3)], rnd).map((o) => o.id);
+}
+const ask = (k, it, rnd) => k === 'cloze' ? { k, id: it.id, c: shuffle(clozes(it), rnd)[0] } : k === 'spell' ? { k, id: it.id, t: letters(it.w, rnd) } : { k, id: it.id };
+const CAN = { cloze: (i) => clozes(i).length > 0, spell: (i) => spellable(i.w) };
+// mode: quiz, listen, cloze, spell, hoặc test (trộn các dạng)
+export function drill(mode, items, n, now, rnd = Math.random) {
+  if (mode === 'quiz') return quiz(items, n, now, rnd).map((q) => ({ k: 'pick', ...q }));
+  const pool = weakest(items, Infinity, now, rnd); if (pool.length < 4) return [];
+  if (mode !== 'test') return shuffle(pool.filter(CAN[mode] ?? (() => true)).slice(0, n), rnd).map((i) => ask(mode, i, rnd));
+  const mix = ['pick', 'listen', 'cloze', 'type'];
+  return shuffle(pool.slice(0, n), rnd).map((it, i) => { const k = mix[i % 4]; return k === 'pick' ? { k, id: it.id, dir: i % 8 ? 've' : 'ev', options: choices(it, pool, rnd) } : ask(k === 'cloze' && !CAN.cloze(it) ? 'type' : k, it, rnd); });
+}
+// Bài học từ mới: xem từng cặp từ rồi chọn nghĩa, sau đó xếp chữ, cuối cùng tự gõ
+export function lesson(fresh, items, rnd = Math.random) {
+  const pool = [...fresh, ...items], out = [];
+  for (let i = 0; i < fresh.length; i += 2) { const two = fresh.slice(i, i + 2); out.push(...two.map((w) => ({ k: 'intro', id: w.id }))); for (const w of two) { const options = choices(w, pool, rnd); if (options.length > 1) out.push({ k: 'pick', id: w.id, dir: 'ev', options }); } }
+  for (const w of shuffle(fresh, rnd)) if (spellable(w.w)) out.push(ask('spell', w, rnd));
+  for (const w of shuffle(fresh, rnd)) out.push(ask('type', w, rnd));
+  return out;
+}
+export const fresh = (items) => items.filter((i) => !i.srs.ev && !i.srs.ve && meaning(i)).sort((a, b) => a.at - b.at);
+export const lessonGrade = (misses) => misses ? misses > 1 ? 1 : 2 : 3;
+
 const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
 const num = (x) => Number.isFinite(x) ? x : 0;
 const cleanPic = (p) => typeof p === 'string' && (/^[mo]-[\w-]{1,80}$/.test(p) || (p.length <= 2000 && /^https:\/\/[^\s"'<>]+$/.test(p)) || (p.length < 90000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p))) ? p : '';
