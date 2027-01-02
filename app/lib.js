@@ -141,7 +141,7 @@ export function cleanItem(r) {
   return {
     id: idOf(r.w), w: str(r.w, 80).trim(), us: str(r.us, 120), uk: str(r.uk, 120), au: str(r.au, 400), ak: str(r.ak, 400), l: str(r.l, 4),
     s: (Array.isArray(r.s) ? r.s : []).map((s) => ({ p: str(s?.p, 30), v: str(s?.v, 400), d: str(s?.d, 800), g: str(s?.g, 80), i: str(s?.i, 120) })).filter((s) => s.v || s.d).slice(0, 12),
-    x: pairs(r.x, 400, 400, 12), f: pairs(r.f, 60, 30, 20), note: str(r.note, 1000), pic: cleanPic(r.pic), by: cleanPic(r.pic) && Array.isArray(r.by) && /^https:\/\/commons\.wikimedia\.org\//.test(r.by[2]) ? [str(r.by[0], 100), str(r.by[1], 40), str(r.by[2], 500)] : null,
+    x: pairs(r.x, 400, 400, 12), f: pairs(r.f, 60, 30, 20), note: str(r.note, 1000), pic: cleanPic(r.pic), by: cleanPic(r.pic) && Array.isArray(r.by) && /^https:\/\/[^\s"'<>]+$/.test(r.by[2]) ? [str(r.by[0], 100), str(r.by[1], 40), str(r.by[2], 500)] : null,
     at: num(r.at), up: num(r.up), flag: !!r.flag, srs, intro,
     log: (Array.isArray(r.log) ? r.log : []).filter((l) => Array.isArray(l) && Number.isFinite(l[0]) && DIRS.includes(l[1]) && [1, 2, 3, 4].includes(l[2])).map((l) => l.slice(0, 3)).slice(-60),
   };

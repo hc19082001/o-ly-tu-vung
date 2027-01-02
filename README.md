@@ -22,3 +22,13 @@ Web app tĩnh, không cần máy chủ, không cần khóa API. `app/` là toàn
 Kiểm thử: `node --test test/lib.test.mjs` và `node test/e2e.cjs` (cần Playwright).
 
 Nguồn dữ liệu và giấy phép: [NGUON-DU-LIEU.md](NGUON-DU-LIEU.md).
+
+## Máy tìm ảnh Bing (tùy chọn)
+
+`may-tim-anh/` là chương trình nhỏ chạy trên máy của bạn, dùng thư viện [ddgs](https://github.com/deedy5/ddgs) (MIT) để lấy ảnh từ Bing. Web tĩnh không gọi thẳng Bing được nên cần phần này.
+
+- Windows: mở `Chay-may-tim-anh.bat`, giữ cửa sổ mở, rồi vào Cài đặt → Bật ảnh Bing trong app.
+- macOS, Linux: `pip install -r requirements.txt` rồi `python3 may_tim_anh.py`.
+- Chỉ nghe ở `127.0.0.1:8777` và chỉ trả lời trang `hc19082001.github.io`. Đổi địa chỉ web thì sửa `ORIGINS`.
+- Đây không phải API chính thức của Bing, có thể ngừng chạy khi Bing thay đổi. Ảnh thường có bản quyền, chỉ nên dùng để tự học.
+- App không có ảnh Bing thì tự dùng ảnh Wikimedia Commons.
