@@ -152,3 +152,22 @@ test('từ nhiều nghĩa', () => {
   const old = L.cleanItem({ ...bank, x: [['We sat on the bank.', 'Bờ.']] }); assert.ok(!L.lesson([old], more, Math.random, 'context', 'easy').some((x) => x.k === 'guess'));
   assert.equal(L.relink(old, { s: [{ p: 'noun', v: 'bờ sông', x: [['We sat on the bank.', 'Bờ.']] }] }).x[0][2], bank.s[1].k);
 });
+test('đồng bộ: trộn sổ từ hai máy', () => {
+  const c = (w, up, o = {}) => ({ ...mk(w), up, ...o }), bk = (...x) => ({ cards: Object.fromEntries(x.map((i) => [i.id, i])), settings: {} }), rem = (del, ...x) => ({ ...bk(...x), del }), N = 1e6, go = (a, b, base) => L.mergeBooks(a, b, base, N), ids = (r) => Object.keys(r.cards).sort().join();
+  let r = go(bk(c('a', 5)), rem({}), {}); assert.ok(r.push); assert.equal(ids(r), 'a'); // lần đầu đẩy lên
+  r = go(bk(), rem({}, c('a', 5)), {}); assert.deepEqual([r.pull, r.push], [['a'], false]); // máy thứ hai nhận về
+  r = go(bk(c('a', 5)), rem({}, c('a', 5)), { a: 5 }); assert.deepEqual([r.pull, r.drop, r.push], [[], [], false]);
+  r = go(bk(c('a', 7)), rem({}, c('a', 5)), { a: 5 }); assert.ok(r.push && !r.pull.length && r.cards.a.up === 7);
+  r = go(bk(c('a', 5)), rem({}, c('a', 7)), { a: 5 }); assert.deepEqual([r.pull, r.push], [['a'], false]);
+  r = go(bk(), rem({}, c('a', 5)), { a: 5 }); assert.ok(r.push && r.del.a === N && !r.cards.a); // xóa ở đây
+  r = go(bk(c('a', 5)), rem({ a: 9 }), { a: 5 }); assert.deepEqual([r.drop, r.push], [['a'], false]); // xóa ở máy kia
+  r = go(bk(c('a', 5)), rem({ a: 9 }), {}); assert.deepEqual(r.drop, ['a']); r = go(bk(c('a', 12)), rem({ a: 9 }), {}); assert.ok(r.cards.a && !r.del.a && r.push); // thêm lại sau khi xóa
+  r = go(bk(c('a', 12)), rem({ a: 9 }), { a: 5 }); assert.ok(r.cards.a); // học tiếp sau khi máy kia xóa thì giữ
+  const base = Object.fromEntries([...'abcdef'].map((x) => [x, 1])); r = go(bk(), rem({}, ...[...'abcdef'].map((x) => c(x, 1))), base); assert.equal(r.pull.length, 6); assert.ok(!Object.keys(r.del).length); // máy mất dữ liệu không được xóa kho
+  // Cả hai cùng đổi: máy A ôn, máy B sửa nghĩa và ôn chiều kia
+  const a0 = c('a', T), A = L.rate(a0, 'ev', 3, T + 10), B = { ...L.rate(a0, 've', 1, T + 20), s: [{ p: 'noun', v: 'nghĩa mới', d: '', k: 'q' }], ed: T + 15 };
+  r = go(bk(A), rem({}, B), { a: T }); assert.equal(r.cards.a.s[0].v, 'nghĩa mới'); assert.ok(r.cards.a.srs.ev && r.cards.a.srs.ve); assert.equal(r.cards.a.log.length, 2); assert.ok(r.cards.a.up > B.up && r.push && r.pull.includes('a'));
+  const r2 = go(bk(B), rem({}, r.cards.a), { a: B.up }); assert.deepEqual([r2.pull, r2.push], [['a'], false]); // máy B nhận bản ghép, không lặp vô hạn
+  const und = { ...a0, up: T + 99 }; r = go(bk(und), rem({}, A), { a: A.up }); assert.ok(!r.cards.a.srs.ev); // hoàn tác không bị ghi đè
+  const s = L.mergeBooks({ cards: {}, settings: { at: 5, newPerDay: 20, fams: ['a'], best: { m: 9 } } }, { cards: {}, settings: { at: 3, newPerDay: 10, fams: ['b'], best: { m: 4 } } }, {}, N).settings; assert.equal(s.newPerDay, 20); assert.deepEqual(s.fams.sort(), ['a', 'b']); assert.equal(s.best.m, 4);
+});

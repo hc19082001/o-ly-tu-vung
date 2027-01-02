@@ -42,9 +42,14 @@ async function flush() {
   running = false; state.saving = false; if (state.mode === 'none') state.error = NOSTORE; on('status');
 }
 const put = (key, val) => { dirty.delete(key); dirty.set(key, val && JSON.parse(JSON.stringify(val))); flush(); };
-export const save = (it) => { items.set(it.id, it); put('c:' + it.id, it); };
-export const remove = (id) => { items.delete(id); put('c:' + id, null); };
-export const configure = (patch) => { settings = { ...settings, ...patch }; put('settings', settings); };
+let changed = () => {}; export const watch = (f) => { changed = f; }; // báo cho phần đồng bộ
+export const save = (it) => { items.set(it.id, it); put('c:' + it.id, it); changed(); };
+export const remove = (id) => { items.delete(id); put('c:' + id, null); changed(); };
+export const adopt = (s) => { settings = { ...DEFAULTS, ...s }; put('settings', settings); };
+export const configure = (patch) => { adopt({ ...settings, ...patch, at: Date.now() }); changed(); };
+// Dữ liệu chỉ thuộc về máy này, không nằm trong file sao lưu
+export const kept = {};
+export const keep = (key, val) => { kept[key] = val; put(key, val); };
 export const pending = () => dirty.size > 0;
 
 export async function start(listener) {
@@ -77,7 +82,7 @@ export async function start(listener) {
   }
   if (!idb) { state.mode = 'none'; state.error = NOSTORE; }
   else {
-    for (const [k, v] of local) if (k === 'settings') settings = { ...DEFAULTS, ...v }; else { const i = cleanItem(v); if (i) items.set(i.id, i); }
+    for (const [k, v] of local) if (k === 'settings') settings = { ...DEFAULTS, ...v }; else if (!k.startsWith('c:')) kept[k] = v; else { const i = cleanItem(v); if (i) items.set(i.id, i); }
     state.mode = 'local'; if (self.claude?.use) state.error = 'Không kết nối được nơi lưu trữ đồng bộ. Từ bạn thêm đang nằm trên thiết bị này và sẽ được đưa lên khi bạn tải lại trang lúc có mạng.';
     navigator.storage?.persist?.().catch(() => {});
   }

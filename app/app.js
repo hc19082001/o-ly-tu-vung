@@ -3,6 +3,7 @@ import * as D from './dict.js';
 import * as S from './store.js';
 import * as P from './pics.js';
 import * as W from './photos.js';
+import * as Y from './sync.js';
 
 const $ = (s, r = document) => r.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -307,7 +308,7 @@ function saveEdit() {
   const out = L.cleanItem({ ...(isNew ? it : now), w, us: $('#e-us').value.trim(), uk: $('#e-uk').value.trim(), s: s.map((y, i) => i ? { ...y, ...pics[y.k] } : y), x, f, note: $('#e-n').value.trim(), pic: top?.pic ?? '', by: top?.by ?? null, up: Date.now() });
   if (isNew && S.items.has(out.id)) return err('Từ này đã có trong sổ.');
   dlg.close(); if (isNew) return store(out);
-  S.save({ ...out, id: it.id }); toast('Đã lưu thẻ.'); render();
+  S.save({ ...out, id: it.id, ed: Date.now() }); toast('Đã lưu thẻ.'); render();
 }
 
 /* ---------- Sổ từ ---------- */
@@ -384,7 +385,7 @@ async function startLesson(words) {
       if (L.hasPic(w)) return w; let pic = '', by = null;
       try { if (self.claude) pic = (await P.suggest({ word: w.w, senses: w.s, family: w.f.map((f) => f[0]) }, 1))[0]?.id ?? ''; else { const r = await W.one(w.w, P.hints(w.w, w.s.slice(0, 1))); if (r) { pic = await P.shrink(r.blob); by = r.by; } } } catch { /* học không có hình */ }
       const now = S.items.get(w.id); if (!pic || !now || L.hasPic(now)) return now ?? w;
-      const up = { ...now, pic, by, up: Date.now() }; S.save(up); return up;
+      const up = { ...now, pic, by, up: Date.now(), ed: Date.now() }; S.save(up); return up;
     }));
     if (game !== g) return;
   }
@@ -542,18 +543,32 @@ const inApp = () => matchMedia('(display-mode: standalone)').matches || navigato
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; if (route() === 'cai-dat' && !incoming) render(); });
 addEventListener('appinstalled', () => { installer = null; toast('Đã cài ứng dụng Ô Ly.'); if (route() === 'cai-dat' && !incoming) render(); });
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'vừa xong' : m < 60 ? m + ' phút trước' : new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }); };
+const syncLine = () => Y.state.busy ? 'Đang đồng bộ…' : Y.state.error ? `<span class="red">${esc(Y.state.error)}</span>` : Y.state.last ? `Đồng bộ lần cuối: ${ago(Y.state.last)}.` : 'Chưa đồng bộ lần nào.';
+function syncView() {
+  if (self.claude || S.state.mode !== 'local') return '';
+  if (Y.state.on) return `<section class="plain col" id="sync"><h2>Đồng bộ giữa các máy</h2><p>Đang dùng kho <b>${esc(Y.state.repo)}</b>. Sổ từ tự đồng bộ khi bạn mở app và sau khi học.</p><p id="sync-line" role="status">${syncLine()}</p><button class="main" data-act="syncnow">Đồng bộ ngay</button><button data-act="synccode">Sao chép mã kết nối cho máy khác</button><p class="soft small">Mã kết nối mở được kho sổ từ của bạn. Chỉ gửi cho chính mình và xóa tin nhắn sau khi dán.</p><button data-act="syncoff">Ngắt kết nối máy này</button></section>`;
+  return `<section class="plain col" id="sync"><h2>Đồng bộ giữa các máy</h2><p class="soft">Dùng một kho GitHub riêng tư của bạn để giữ sổ từ giống nhau trên máy tính và điện thoại. Miễn phí, chỉ cài một lần.</p>
+    <p><b>Máy đầu tiên</b></p><ol class="steps"><li><a href="https://github.com/new?name=o-ly-data&visibility=private" target="_blank" rel="noopener">Tạo kho o-ly-data</a>, chọn <b>Private</b>.</li><li><a href="https://github.com/settings/personal-access-tokens/new?name=O+Ly&expires_in=365&contents=write" target="_blank" rel="noopener">Tạo mã truy cập</a>: ở <b>Repository access</b> chọn <b>Only select repositories</b> rồi chọn <b>o-ly-data</b>; ở <b>Permissions</b> cần có <b>Contents: Read and write</b>.</li><li>Sao chép mã bắt đầu bằng <b>github_pat_</b> và dán vào đây.</li></ol>
+    <p><b>Máy thứ hai</b>: dán mã kết nối sao chép từ máy đầu tiên.</p>
+    <form class="col" data-form="sync"><label for="sync-key">Mã kết nối</label><input id="sync-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="red" id="sync-err" role="alert"></p><button class="main">Kết nối</button></form></section>`;
+}
+async function syncOn(f) {
+  const btn = $('button', f), err = $('#sync-err'); err.textContent = ''; btn.disabled = true; btn.textContent = 'Đang kết nối…';
+  try { await Y.connect($('input', f).value); render(); if (!Y.state.error) toast('Đã kết nối và đồng bộ.'); } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Kết nối'; }
+}
 function installView() {
   if (self.claude) return '';
-  const move = '<p class="soft">Sổ từ nằm riêng trên từng máy. Để mang sổ từ máy khác sang: ở máy kia bấm “Tải file sao lưu” và gửi file sang đây, rồi dùng “Khôi phục từ file”.</p>';
+  const move = Y.state.on ? '' : '<p class="soft">Sổ từ nằm riêng trên từng máy. Để hai máy giống nhau, hãy bật “Đồng bộ giữa các máy” ở trên.</p>';
   if (inApp()) return `<section class="plain col"><h2>Ứng dụng</h2><p>Bạn đang dùng Ô Ly dưới dạng ứng dụng. App tự cập nhật khi có mạng.</p>${move}</section>`;
   const how = installer ? '<button class="main" data-act="install">Cài ứng dụng</button>'
-    : isApple() ? '<ol class="steps"><li>Mở trang này bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên lên).</li><li>Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.</li></ol><p class="soft">Ứng dụng trên iPhone có sổ từ riêng, tách khỏi Safari. Nếu đã có từ trong Safari, hãy tải file sao lưu trước khi cài.</p>'
+    : isApple() ? '<ol class="steps"><li>Mở trang này bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên lên).</li><li>Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.</li></ol><p class="soft">Ứng dụng trên iPhone có sổ từ riêng, tách khỏi Safari. Nếu đã có từ trong Safari, hãy bật đồng bộ hoặc tải file sao lưu trước khi cài.</p>'
     : '<ol class="steps"><li>Mở trang này bằng <b>Chrome</b>.</li><li>Bấm nút menu <b>⋮</b> ở góc trên.</li><li>Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.</li></ol>';
   return `<section class="plain col" id="install"><h2>Cài thành ứng dụng</h2><p class="soft">Ô Ly có biểu tượng riêng trên màn hình chính, mở toàn màn hình và dùng được khi không có mạng.</p>${how}${move}</section>`;
 }
 function setView() {
   const s = S.settings, sel = (id, v, o) => `<select id="${id}">${o.map(([a, t]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`, chk = (id, v) => `<input type="checkbox" id="${id}" ${v ? 'checked' : ''}>`;
-  const where = { cloud: 'Sổ từ được lưu trong tài khoản claude.ai của bạn và đồng bộ giữa các thiết bị.', local: 'Sổ từ chỉ lưu trong trình duyệt này. Xóa dữ liệu trình duyệt là mất, hãy sao lưu thường xuyên.', none: 'Trình duyệt này không lưu được dữ liệu.', lost: 'Đang mất kết nối với nơi lưu trữ.' }[S.state.mode];
+  const where = { cloud: 'Sổ từ được lưu trong tài khoản claude.ai của bạn và đồng bộ giữa các thiết bị.', local: Y.state.on ? 'Sổ từ lưu trong trình duyệt này và đồng bộ qua kho GitHub của bạn.' : 'Sổ từ chỉ lưu trong trình duyệt này. Xóa dữ liệu trình duyệt là mất, hãy sao lưu thường xuyên.', none: 'Trình duyệt này không lưu được dữ liệu.', lost: 'Đang mất kết nối với nơi lưu trữ.' }[S.state.mode];
   return `<div class="two"><div class="col"><h1 class="desk">Cài đặt</h1><section class="plain">
     <div class="set"><label for="s-new">Từ mới mỗi ngày</label>${sel('s-new', s.newPerDay, [0, 5, 10, 15, 20, 30, 50].map((n) => [n, n]))}</div>
     <div class="set"><label for="s-rev">Học cả chiều Việt → Anh<span class="soft small">Bắt đầu khi đã thuộc chiều Anh → Việt</span></label>${chk('s-rev', s.reverse)}</div>
@@ -561,7 +576,7 @@ function setView() {
     <div class="set"><label for="s-acc">Giọng đọc</label>${sel('s-acc', s.accent, [['us', 'Mỹ'], ['uk', 'Anh']])}</div>
     <div class="set" style="border:0"><label for="s-auto">Tự phát âm khi ôn</label>${chk('s-auto', s.autoplay)}</div></section></div>
   <div class="col"><section class="plain col"><h2>Sao lưu</h2><p class="soft">${where}</p><button data-act="export">Tải file sao lưu</button><button data-act="copy">Sao chép nội dung sao lưu</button><label for="file">Khôi phục từ file</label><input type="file" id="file" accept=".json,application/json">${incoming ? `<p>${incoming.add.length} từ mới, ${incoming.update.length} từ cập nhật, ${incoming.same} từ giữ nguyên${incoming.broken ? `, ${incoming.broken} mục lỗi bị bỏ qua` : ''}.</p><div class="row"><button class="main" data-act="apply" ${incoming.add.length + incoming.update.length ? '' : 'disabled'}>Khôi phục</button><button data-act="cancelin">Hủy</button></div>` : ''}</section>
-  ${installView()}
+  ${syncView()}${installView()}
   ${self.claude ? '' : '<section class="plain col"><h2>Dùng khi không có mạng</h2><p class="soft">Tải toàn bộ từ điển và kho hình, khoảng 60 MB.</p><button data-act="offline">Tải từ điển về máy</button></section>'}
   <section class="desk small"><p class="soft">Lịch ôn: FSRS. Từ điển: <a style="color:inherit" href="https://github.com/quangnd159/eve-dictionary">EVE</a>, tổng hợp từ Wiktionary (CC BY-SA 4.0), FVDP của Hồ Ngọc Đức (GPL-2.0), Tatoeba (CC BY 2.0 FR), Open English WordNet (CC BY 4.0), CEFR-J, Octanove, wordfreq, CMUdict. Hình: <a style="color:inherit" href="https://mulberrysymbols.org">Mulberry Symbols</a> © Steve Lee và <a style="color:inherit" href="https://openmoji.org">OpenMoji</a> (đều CC BY-SA 4.0), đã nén lại.${self.claude ? '' : ' Ảnh chụp và file phát âm: Wikimedia Commons, từ bạn tìm được gửi tới trang này, tác giả ghi dưới ảnh trên thẻ.'} Phần nghĩa thông dụng do AI soạn sẵn.</p></section></div></div>`;
 }
@@ -642,10 +657,12 @@ const ACT = {
   learnnew: () => { if (game.lock) return; if (game.own) return startLesson(game.cand); const its = game.cand.map((r) => fromRec(r, firstSenses(r), {})); its.forEach(S.save); startLesson(its); },
   export: exportFile, copy: () => navigator.clipboard.writeText(L.backup(list(), S.settings, Date.now())).then(() => toast('Đã sao chép. Dán vào một file .json để giữ lại.'), () => toast('Trình duyệt không cho sao chép.')),
   apply: () => { const all = [...incoming.add, ...incoming.update]; all.forEach(S.save); incoming = null; render(); toast(`Đã khôi phục ${all.length} từ.`); }, cancelin: () => { incoming = null; render(); },
+  syncnow: () => Y.run(), syncoff: () => { Y.disconnect(); render(); toast('Đã ngắt kết nối. Sổ từ trên máy này vẫn còn.'); },
+  synccode: async () => { try { await navigator.clipboard.writeText(Y.code()); toast('Đã sao chép. Dán mã này vào app ở máy kia.'); } catch { toast('Trình duyệt không cho sao chép.'); } },
   install: async () => { const e = installer; if (!e) return; installer = null; e.prompt(); await e.userChoice.catch(() => {}); if (route() === 'cai-dat') render(); },
   offline: async (b) => { b.disabled = true; try { await D.downloadAll((k, n) => { b.textContent = `Đã tải ${Math.round(100 * k / n)}%`; }); await P.downloadAll(); b.textContent = navigator.serviceWorker?.controller ? 'Đã tải xong' : 'Tải lại trang rồi bấm lần nữa'; } catch { b.textContent = 'Lỗi mạng, bấm để thử lại'; b.disabled = false; } },
 };
-const FORM = { look: (f) => look($('input', f).value), quick: (f) => look($('input', f).value), answer: show, edit: saveEdit, drill: () => typeAnswer($('#ans').value) };
+const FORM = { look: (f) => look($('input', f).value), quick: (f) => look($('input', f).value), answer: show, edit: saveEdit, sync: syncOn, drill: () => typeAnswer($('#ans').value) };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act](b); else if ($('#sug')) $('#sug').textContent = ''; });
 document.addEventListener('submit', (e) => { e.preventDefault(); FORM[e.target.dataset.form]?.(e.target); });
 let picT;
@@ -685,7 +702,7 @@ const calm = () => !$('dialog[open]') && !game && !study && route() !== 'them-tu
 let loaded = false;
 const boot = (d) => {
   if (d?.add) { add = d.add; draftRec = add.rec ?? null; }
-  S.start((what) => { bar(); if (what === 'data' && (!loaded || calm())) { const f = !loaded && S.state.mode !== 'loading'; if (f) loaded = true; render(); if (f && route() === 'them-tu') $('#q')?.focus(); } });
+  S.start((what) => { bar(); if (what === 'data' && (!loaded || calm())) { const f = !loaded && S.state.mode !== 'loading'; if (f) loaded = true; render(); if (f && route() === 'them-tu') $('#q')?.focus(); if (f) Y.start((w) => { const l = $('#sync-line'); if (l) l.innerHTML = syncLine(); if (w === 'data' && calm()) render(); }); } });
 };
 const hot = self.claude?.hot;
 hot?.snapshot?.(() => ({ add: add.busy ? { q: add.q } : add }));

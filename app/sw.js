@@ -1,7 +1,7 @@
 // Chạy khi mất mạng: mã app ưu tiên bản mới trên mạng, từ điển và phông chữ ưu tiên bản đã lưu.
 // Đổi DICT khi dựng lại từ điển.
-const APP = 'oly-app-5', DICT = 'oly-dict-1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'dict.js', 'store.js', 'pics.js', 'photos.js', 'vendor/ts-fsrs-5.4.2.umd.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const APP = 'oly-app-6', DICT = 'oly-dict-1';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'lib.js', 'dict.js', 'store.js', 'pics.js', 'photos.js', 'sync.js', 'vendor/ts-fsrs-5.4.2.umd.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL)).then(() => skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('oly-') && k !== APP && k !== DICT).map((k) => caches.delete(k)))).then(() => clients.claim())));
 self.addEventListener('fetch', (e) => {

@@ -308,9 +308,48 @@ export function cleanItem(r) {
     id: idOf(r.w), w: str(r.w, 80).trim(), us: str(r.us, 120), uk: str(r.uk, 120), au: str(r.au, 400), ak: str(r.ak, 400), l: str(r.l, 4),
     s,
     x: pairs(r.x, 400, 400, 12).map((e) => link.has(e[0]) ? [...e, link.get(e[0])] : e), f: pairs(r.f, 60, 30, 20), note: str(r.note, 1000), pic, by,
-    at: num(r.at), up: num(r.up), flag: !!r.flag, srs, intro,
+    at: num(r.at), up: num(r.up), ed: num(r.ed), flag: !!r.flag, srs, intro,
     log: (Array.isArray(r.log) ? r.log : []).filter((l) => Array.isArray(l) && Number.isFinite(l[0]) && DIRS.includes(l[1]) && [1, 2, 3, 4].includes(l[2])).map((l) => l.slice(0, 3)).slice(-60),
   };
+}
+/* Đồng bộ hai máy: so ba bên. base: mốc sửa (up) của từng thẻ ở lần đồng bộ trước trên máy này.
+   Chỉ một bên đổi thì lấy bên đó. Cả hai cùng đổi thì ghép: nội dung theo lần sửa thẻ mới nhất, lịch ôn theo lần ôn mới nhất. */
+export function mergeCard(a, b) {
+  const [n, o] = a.up >= b.up ? [a, b] : [b, a], body = (a.ed ?? 0) === (b.ed ?? 0) ? n : (a.ed ?? 0) > (b.ed ?? 0) ? a : b, srs = {}, intro = {};
+  for (const d of DIRS) {
+    const x = n.srs?.[d], y = o.srs?.[d], c = !x ? y : !y ? x : (y.last_review ?? 0) > (x.last_review ?? 0) ? y : x; if (c) srs[d] = c;
+    const t = [n.intro?.[d], o.intro?.[d]].filter(Number.isFinite); if (t.length) intro[d] = Math.min(...t);
+  }
+  const log = [...new Map([...(a.log ?? []), ...(b.log ?? [])].map((l) => [l.join(), l])).values()].sort((x, y) => x[0] - y[0]).slice(-60);
+  return { ...body, srs, intro, log, flag: n.flag, at: Math.min(a.at, b.at), up: Math.max(a.up, b.up) + 1 };
+}
+const mergeSettings = (a, b) => {
+  if (!b) return a; const n = (a.at ?? 0) >= (b.at ?? 0) ? a : b, all = (k) => [...new Set([...(b[k] ?? []), ...(a[k] ?? [])])].slice(-3000), best = a.best || b.best ? { ...b.best } : null;
+  for (const [k, v] of Object.entries(a.best ?? {})) best[k] = Math.min(v, best[k] ?? Infinity);
+  return { ...n, ...(best ? { best } : {}), ...(a.known || b.known ? { known: all('known') } : {}), ...(a.fams || b.fams ? { fams: all('fams') } : {}) };
+};
+const sorted = (x) => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => p < q ? -1 : 1)) : v);
+export function mergeBooks(local, remote, base, now) {
+  const cards = {}, del = {}, pull = [], drop = []; let push = false;
+  for (const [id, t] of Object.entries(remote.del ?? {})) if (now - t < 365 * DAY) del[id] = t;
+  const lost = Object.keys(base).length > 5 && !Object.keys(local.cards).length; // máy này bị mất dữ liệu, không phải người dùng xóa hết
+  for (const id of new Set([...Object.keys(local.cards), ...Object.keys(remote.cards)])) {
+    const a = local.cards[id], b = remote.cards[id], was = base[id];
+    if (a && b) {
+      if (a.up === b.up && (was === a.up || sorted(a) === sorted(b))) cards[id] = b;
+      else if (b.up === was) { cards[id] = a; push = true; }
+      else if (a.up === was) { cards[id] = b; pull.push(id); }
+      else if (sorted({ ...a, up: 0 }) === sorted({ ...b, up: 0 })) { cards[id] = b; pull.push(id); }
+      else { cards[id] = mergeCard(a, b); pull.push(id); push = true; }
+      if (del[id]) { delete del[id]; push = true; }
+    } else if (a) { // máy kia không có: thẻ mới ở đây, hoặc máy kia đã xóa
+      const gone = was !== undefined || del[id] >= a.up;
+      if (gone && (a.up === was || (del[id] ?? now) >= a.up)) drop.push(id); else { cards[id] = a; delete del[id]; push = true; }
+    } else if (was !== undefined && !lost) { del[id] = now; push = true; } // vừa xóa ở máy này
+    else { cards[id] = b; pull.push(id); }
+  }
+  const settings = mergeSettings(local.settings, remote.settings); if (sorted(settings) !== sorted(remote.settings ?? null)) push = true;
+  return { cards, del, settings, pull, drop, push };
 }
 export const backup = (items, set, now) => JSON.stringify({ app: 'o-ly', v: 1, at: now, settings: set, items }, null, 1);
 // Trả về các mục cần ghi: từ chưa có, hoặc bản trong file mới hơn
