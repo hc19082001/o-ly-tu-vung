@@ -127,12 +127,23 @@ function undo() {
   S.save({ ...old, up: Date.now() }); study.undo = null; study.done--;
   Object.assign(study, { cur: { id: old.id, dir }, shown: false, typed: '', verdict: '' }); render();
 }
+const famKey = (w, p) => w + '|' + p, famMemo = new Map(); // nghĩa của họ từ, tra lúc ôn nên thẻ cũ cũng có
+const famLine = ([w, p]) => { const m = famMemo.get(famKey(w, p)); return `<b lang="en">${esc(w)}</b>${m?.p || p ? ` <span class="tag">${esc(pos(m?.p || p))}</span>` : ''} <span class="${m?.v ? '' : 'soft'}">${m ? esc(m.v || 'chưa có nghĩa trong từ điển') : '…'}</span>`; };
+const famStudy = (f) => f.length ? `<div class="col" style="gap:4px"><b>Họ từ</b><ul class="fam">${f.map((x) => `<li data-fam="${esc(famKey(...x))}">${famLine(x)}</li>`).join('')}</ul></div>` : '';
+async function famFill(f) {
+  await Promise.all(f.map(async ([w, p]) => {
+    const key = famKey(w, p); if (famMemo.has(key)) return; let failed = false;
+    try { famMemo.set(key, L.famMeaning((await D.lookup(w))?.rec, p)); } catch { failed = true; }
+    document.querySelectorAll('[data-fam]').forEach((li) => { if (li.dataset.fam !== key) return; if (failed) li.lastElementChild.textContent = 'chưa tải được nghĩa'; else li.innerHTML = famLine([w, p]); });
+  }));
+}
 function studyView() {
   const { cur } = study, it = cur && S.items.get(cur.id);
   if (!it) {
     const flagged = study.only;
     return `<section class="sheet hero"><h1>${study.done ? 'Xong lượt ôn này' : 'Hết thẻ cần ôn'}</h1><p>${study.done ? `Bạn đã trả lời ${study.done} thẻ.` : ''} ${flagged ? '' : 'Thẻ tiếp theo sẽ tự hiện khi đến hạn.'}</p><div class="row"><button class="main" data-act="endstudy">Về trang ôn tập</button><a class="btn" href="#game">Chơi game</a>${study.undo ? '<button data-act="undo">Hoàn tác thẻ vừa rồi</button>' : ''}</div></section>`;
   }
+  famFill(it.f); // tra từ lúc còn ở mặt trước để lật thẻ là có ngay
   const left = study.only ? study.only.length : L.queue(list(), S.settings, Date.now()).total, ve = cur.dir === 've', c = it.srs[cur.dir];
   const kind = !c ? 'Từ mới' : c.state === 2 ? 'Ôn lại' : 'Đang học';
   let body;
@@ -144,7 +155,7 @@ function studyView() {
     const p = L.preview(it, cur.dir, Date.now(), S.settings), hint = ve && study.verdict !== 'right' ? 1 : 3;
     const say1 = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${esc(study.typed.trim())}”`, wrong: `Chưa đúng, bạn gõ “${esc(study.typed.trim())}”`, blank: 'Đáp án' }[study.verdict];
     body = `${say1 ? `<p class="verdict ${study.verdict === 'right' ? '' : 'red'}">${say1}</p>` : ''}<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>
-      <div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 3))}${it.note ? `<p>${esc(it.note)}</p>` : ''}${it.f.length ? `<p class="soft">Họ từ: ${it.f.map(([w, q]) => `<span lang="en">${esc(w)}</span> (${esc(pos(q))})`).join(', ')}</p>` : ''}
+      <div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 3))}${it.note ? `<p>${esc(it.note)}</p>` : ''}${famStudy(it.f)}
       <div class="foot rates">${['Quên', 'Khó', 'Được', 'Dễ'].map((t, i) => `<button class="r${i + 1} ${hint === i + 1 ? 'hint' : ''}" data-act="grade" data-g="${i + 1}">${t}<small>${p[i]}</small></button>`).join('')}</div>`;
   }
   return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${kind}, ${ve ? 'Việt → Anh' : 'Anh → Việt'}</span><span class="soft" style="margin-left:auto">Còn ${left} thẻ</span></div><div class="prog"><i style="width:${100 * study.done / (study.done + left)}%"></i></div>

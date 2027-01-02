@@ -61,7 +61,9 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   assert.equal(await p.evaluate(() => window.bad), undefined);
   // Ôn
   await p.reload(); await p.goto(url + '#on-tap'); await p.locator('.big', { hasText: '7' }).waitFor(); await snap(p, 'm-home');
-  await p.click('[data-act=study]'); await snap(p, 'm-front'); await p.click('[data-act=show]'); await snap(p, 'm-back'); await noWide('mặt sau');
+  await p.click('[data-act=study]'); await snap(p, 'm-front'); await p.click('[data-act=show]');
+  { const fam = p.locator('.fam li'); await p.waitForFunction(() => ![...document.querySelectorAll('.fam li')].some((x) => x.textContent.endsWith('…'))); const t = await fam.allInnerTexts(); console.log('họ từ:', t.join(' | ')); assert.ok(t.length && t.every((x) => !/chưa/.test(x))); await fam.last().scrollIntoViewIfNeeded(); await snap(p, 'm-fam'); }
+  await snap(p, 'm-back'); await noWide('mặt sau');
   const w1 = await p.locator('.word').textContent(); await p.click('[data-g="1"]'); await p.click('[data-act=undo]'); assert.equal(await p.locator('.word').textContent(), w1);
   await p.click('[data-act=show]'); await p.click('[data-g="4"]');
   for (let i = 0; i < 6; i++) { await p.keyboard.press('Space'); await p.locator('.rates').waitFor(); await p.keyboard.press('4'); }

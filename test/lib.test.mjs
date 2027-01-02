@@ -66,3 +66,8 @@ test('nhận ra link ảnh', () => {
   assert.equal(P.link('https://www.google.com/imgres?imgurl=https%3A%2F%2Fa.com%2Fb.jpg&x=1'), 'https://a.com/b.jpg'); assert.equal(P.link('http://a.com/b.jpg'), 'https://a.com/b.jpg');
   for (const x of ['river bank', 'resilient', 'javascript:alert(1)', 'file:///a.png', '']) assert.equal(P.link(x), '');
 });
+test('nghĩa của họ từ theo đúng từ loại', () => {
+  const r = { s: [{ p: 'noun', v: 'A' }, { p: 'verb', v: 'B' }, { p: 'verb', v: 'C' }, { p: 'verb', v: 'D' }] };
+  assert.deepEqual(L.famMeaning(r, 'verb'), { p: 'verb', v: 'B; C' }); assert.deepEqual(L.famMeaning(r, ''), { p: 'noun', v: 'A; B' });
+  assert.equal(L.famMeaning(r, 'adverb').v, 'A; B'); assert.equal(L.famMeaning(undefined, 'noun').v, '');
+});

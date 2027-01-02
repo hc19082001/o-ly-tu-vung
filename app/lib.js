@@ -104,6 +104,11 @@ export function spelling(q, words, n = 5) {
 export const mask = (text, word) => text.replace(new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\w*', 'gi'), '…');
 
 export const shuffle = (a, rnd = Math.random) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// Nghĩa ngắn của một từ trong họ từ: ưu tiên đúng từ loại, tối đa hai nghĩa
+export function famMeaning(rec, p) {
+  const all = (rec?.s ?? []).filter((s) => s.v), fit = all.filter((s) => s.p === p), s = fit.length ? fit : all;
+  return { p: p || s[0]?.p || '', v: [...new Set(s.map((x) => x.v))].slice(0, 2).join('; ') };
+}
 export const meaning = (it) => it.s[0]?.v ?? '';
 export const learned = (items) => items.filter((i) => DIRS.some((d) => i.srs[d]?.reps > 0) && meaning(i));
 // Ưu tiên từ sai trong game, hay quên, sắp quên
