@@ -13,8 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node --test test/lib.test.mjs
-      - run: python3 test/test_may_tim_anh.py
-      - run: zip -j app/may-tim-anh.zip may-tim-anh/*.py may-tim-anh/*.txt may-tim-anh/*.bat
       - uses: actions/upload-pages-artifact@v3
         with: { path: app }
       - id: d

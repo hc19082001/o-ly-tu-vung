@@ -23,12 +23,9 @@ Kiểm thử: `node --test test/lib.test.mjs` và `node test/e2e.cjs` (cần Pla
 
 Nguồn dữ liệu và giấy phép: [NGUON-DU-LIEU.md](NGUON-DU-LIEU.md).
 
-## Máy tìm ảnh Bing (tùy chọn)
+## Ảnh cho từ
 
-`may-tim-anh/` là chương trình nhỏ chạy trên máy của bạn, dùng thư viện [ddgs](https://github.com/deedy5/ddgs) (MIT) để lấy ảnh từ Bing. Web tĩnh không gọi thẳng Bing được nên cần phần này.
+App gọi thẳng từ trình duyệt, không cần khóa hay máy chủ:
 
-- Windows: mở `Chay-may-tim-anh.bat`, giữ cửa sổ mở, rồi vào Cài đặt → Bật ảnh Bing trong app.
-- macOS, Linux: `pip install -r requirements.txt` rồi `python3 may_tim_anh.py`.
-- Chỉ nghe ở `127.0.0.1:8777` và chỉ trả lời trang `hc19082001.github.io`. Đổi địa chỉ web thì sửa `ORIGINS`.
-- Đây không phải API chính thức của Bing, có thể ngừng chạy khi Bing thay đổi. Ảnh thường có bản quyền, chỉ nên dùng để tự học.
-- App không có ảnh Bing thì tự dùng ảnh Wikimedia Commons.
+- Bing: địa chỉ ảnh thu nhỏ theo từ khóa (`tse1.mm.bing.net/th?q=…`). Địa chỉ này không có bộ lọc an toàn kiểm chứng được, app chỉ tự bỏ qua một số từ nhạy cảm. Đây không phải API được Microsoft công bố, có thể ngừng chạy bất cứ lúc nào. Ảnh thường có bản quyền, chỉ nên dùng để tự học.
+- Wikimedia Commons: API chính thức, dùng khi xem thêm hoặc khi Bing không trả lời.

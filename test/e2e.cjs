@@ -10,7 +10,7 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   await new Promise((r) => srv.listen(0, r)); const url = `http://localhost:${srv.address().port}/`;
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 780 } });
-  await ctx.route(/wikimedia|googleapis|gstatic/, (r) => r.abort());
+  await ctx.route(/wikimedia|googleapis|gstatic|bing\.net/, (r) => r.abort());
   let busy = true; const asked = [], acao = { 'access-control-allow-origin': '*' };
   await ctx.route(/commons\.wikimedia\.org\/w\/api/, (r) => { const q = new URL(r.request().url()).searchParams; asked.push(q.get('gsrsearch')); if (busy) { busy = false; return r.fulfill({ status: 429, headers: acao, body: 'busy' }); } r.fulfill({ headers: acao, json: { query: { pages: Array.from({ length: 12 }, (_, i) => ({ index: i, title: `File:Photo ${q.get('gsroffset')}-${i}.jpg`, imageinfo: [{ mime: 'image/jpeg', thumburl: `https://upload.wikimedia.org/p${i}.png`, descriptionurl: 'https://commons.wikimedia.org/wiki/File:P.jpg', extmetadata: { Artist: { value: '<a href="#">Lan <b>Anh</b></a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] })) } } }); });
   await ctx.route(/upload\.wikimedia\.org\/p\d/, (r) => r.fulfill({ headers: { ...acao, 'content-type': 'image/png' }, body: fs.readFileSync(path.join(root, 'icon-192.png')) }));
@@ -29,15 +29,15 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   await p.locator('.photos button').nth(1).click(); await p.getByText('Đã gắn ảnh vào thẻ').waitFor(); await p.locator('#hints').scrollIntoViewIfNeeded(); await snap(p, 'm-photo'); await noWide('ảnh chụp'); await p.click('[data-act=save]');
   await p.goto(url + '#on-tap'); await p.click('[data-act=study]'); await p.evaluate(() => 0); await p.goto(url + '#so-tu'); await p.locator('.list button', { hasText: 'river' }).click(); await p.locator('#e-pics [aria-pressed=true] img[src^="data:image/jpeg"]').waitFor();
   const it = await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('o-ly', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('c:river'); g.onsuccess = () => ok(g.result); }; })); assert.deepEqual(it.by, ['Lan Anh', 'CC BY-SA 4.0', 'https://commons.wikimedia.org/wiki/File:P.jpg']); await p.click('[data-act=delete]'); await p.goto(url + '#on-tap'); await p.click('[data-act=endstudy]');
-  // Ảnh Bing qua máy tìm ảnh: bật, chọn ảnh, từ không có ảnh, máy tìm ảnh tắt
-  let near = false; const tb = 'https://ts1.mm.bing.net/th?id=x';
-  await ctx.route(/mm\.bing\.net\/th\?id=/, (r) => r.fulfill({ contentType: 'image/png', body: fs.readFileSync(path.join(root, 'icon-192.png')) }));
-  await ctx.route('http://127.0.0.1:8777/**', (r) => { const u = new URL(r.request().url()); if (!near) return r.abort(); if (u.pathname === '/img') { assert.equal(u.searchParams.get('u'), tb + 0); return r.fulfill({ headers: { ...acao, 'content-type': 'image/png' }, body: fs.readFileSync(path.join(root, 'icon-192.png')) }); } r.fulfill({ headers: acao, json: { ok: true, results: u.searchParams.get('q') === 'apple' ? [0, 1, 2].map((i) => ({ thumb: tb + i, title: 'Apple ' + i, site: 'fruit.test', url: 'https://fruit.test/a' })) : [] } }); });
-  await p.goto(url + '#cai-dat'); await p.click('[data-act=bing]'); await p.getByText('Chưa kết nối được. Kiểm tra').waitFor(); near = true; await p.click('[data-act=bing]'); await p.getByText('Tắt ảnh Bing').waitFor(); await p.getByText('Ảnh từ Bing').scrollIntoViewIfNeeded(); await snap(p, 'm-bing'); await noWide('cài đặt Bing');
-  await addWord('apple', false); await p.locator('.photos [title="Apple 0"]').click(); await p.locator('.photos [title="Apple 0"][aria-pressed=true]').waitFor(); assert.ok(await p.locator('#photo-note').isHidden());
-  await addWord('mortgage', false); await p.getByText('Bing không có ảnh sát').waitFor(); await p.locator('.photos img').first().waitFor(); near = false;
-  await addWord('river', false); await p.getByText('Chưa kết nối được máy tìm ảnh').waitFor(); await p.locator('.photos img').first().waitFor();
-  await p.goto(url + '#cai-dat'); await p.click('[data-act=bing]'); await p.getByText('Bật ảnh Bing').waitFor();
+  // Ảnh Bing theo từ khóa: nhiều cụm, bỏ ảnh trùng và cụm không có ảnh, hết Bing thì sang Wikimedia
+  const png2 = fs.readFileSync(path.join(root, 'icon-192.png')), bq = [];
+  const bingRoute = (r) => { const q = new URL(r.request().url()).searchParams.get('q'); bq.push(q); if (/photo|example/.test(q)) return r.fulfill({ status: 404, headers: acao, body: '' }); r.fulfill({ headers: { ...acao, 'content-type': 'image/png' }, body: Buffer.concat([png2, Buffer.from(/real life|close up/.test(q) ? 'same' : q)]) }); };
+  await ctx.route(/mm\.bing\.net\/th/, bingRoute);
+  await addWord('mortgage', false); await p.locator('.photos [title=mortgage]').waitFor(); assert.ok(bq.length === 9 && bq.every((q) => q.startsWith('mortgage'))); const n1 = await p.locator('.photos img').count(); assert.ok(n1 < 9); assert.ok(bq.some((q) => /loan|property|house/.test(q)));
+  await p.locator('.photos').scrollIntoViewIfNeeded(); await snap(p, 'm-bing'); await noWide('ảnh Bing');
+  await p.click('[data-act=morephoto]'); await p.waitForFunction((n) => document.querySelectorAll('.photos img').length > n, n1); const n2 = await p.locator('.photos img').count(); await p.click('[data-act=morephoto]'); await p.waitForFunction((n) => document.querySelectorAll('.photos img').length === n + 12, n2);
+  await p.locator('.photos [title=mortgage]').click(); await p.locator('.photos [title=mortgage][aria-pressed=true]').waitFor(); await p.locator('.pics:not(.photos) img').first().waitFor();
+  await ctx.unroute(/mm\.bing\.net\/th/, bingRoute);
   // Dán link ảnh: trang không cho sao chép (lưu link), trang cho sao chép (lưu bản thu nhỏ), link hỏng
   const png = fs.readFileSync(path.join(root, 'icon-192.png'));
   await ctx.route(/gstatic\.com\/images|open\.test|dead\.test/, (r) => { const u = r.request().url(); if (u.includes('dead')) return r.fulfill({ status: 404, body: '' }); r.fulfill({ headers: { 'content-type': 'image/png', 'access-control-allow-origin': u.includes('open.test') ? '*' : 'https://none.test' }, body: png }); });

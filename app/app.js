@@ -57,21 +57,20 @@ function mountPicker(el, o) {
   picker = { el, q: '', n: 0, ...o };
   el.innerHTML = `<b>Hình minh họa</b><p class="soft small">Bấm vào một hình để gắn vào thẻ, bấm lại để bỏ.</p><div class="pics" role="group" aria-label="Hình gợi ý"></div>
     <div class="row"><input class="grow" style="width:auto" id="pic-q" placeholder="Tìm bằng tiếng Anh hoặc dán link ảnh" aria-label="Tìm hình bằng tiếng Anh hoặc dán link ảnh" autocomplete="off" autocapitalize="off" lang="en"><button type="button" data-act="ownpic">Dùng ảnh của bạn</button><input type="file" id="pic-file" accept="image/*" hidden></div><p id="pic-msg" role="status"></p>
-    ${self.claude ? '' : '<div class="row" id="hints"></div><b>Ảnh chụp</b><p class="soft small" id="photo-note" hidden></p><div class="pics photos" role="group" aria-label="Ảnh chụp"></div><div class="row"><button type="button" data-act="morephoto" hidden>Xem thêm ảnh</button></div>'}
+    ${self.claude ? '' : '<div class="row" id="hints"></div><b>Ảnh chụp</b><div class="pics photos" role="group" aria-label="Ảnh chụp"></div><div class="row"><button type="button" data-act="morephoto" hidden>Xem thêm ảnh</button></div>'}
     <p class="soft small">${self.claude ? 'Cần ảnh chụp thật' : 'Chưa ưng ý'}: <a id="pic-web" target="_blank" rel="noopener">tìm trên Google Hình ảnh</a>, sao chép ảnh${self.claude ? '' : ' hoặc link ảnh'} rồi dán vào trang này.</p>`;
   loadPics();
 }
-const nearNote = { off: 'Chưa kết nối được máy tìm ảnh Bing nên đang dùng ảnh Wikimedia. Hãy mở file Chay-may-tim-anh, rồi tìm lại.', fail: 'Bing chưa trả kết quả nên đang dùng ảnh Wikimedia.', none: 'Bing không có ảnh sát từ này nên đang dùng ảnh Wikimedia.' };
 async function loadPhotos(page = 0) {
   const k = picker, box = k && $('.photos', k.el); if (!box) return;
   const q = k.q || k.ctx().word, more = $('[data-act=morephoto]', k.el), key = q + page; if (!q) return;
   k.pk = key; k.page = page; more.hidden = true; if (!page) { box.innerHTML = '<p class="soft">Đang tìm ảnh…</p>'; k.photos = []; }
-  let r, note; try { ({ list: r, note } = await W.search(q, page)); } catch (e) { if (picker === k && k.pk === key) { if (!page) box.textContent = ''; box.insertAdjacentHTML('beforeend', `<p class="red">${e.note ? 'Ảnh Bing cũng chưa lấy được. ' : ''}${k.photos.length ? 'Chưa tải thêm được ảnh.' : navigator.onLine === false ? 'Bạn đang mất mạng nên chưa tìm được ảnh chụp.' : 'Kho ảnh Wikimedia đang bận hoặc tạm giới hạn lượt tìm. Chờ khoảng một phút.'} <button type="button" class="link" data-act="rephoto">Thử lại</button></p>`); } return; }
+  const c = k.ctx(), sense = (c.senses ?? [])[0]; let r; try { r = await W.search(q, page, k.q || !c.word ? [] : P.hints(c.word, c.senses ?? []), !sense || sense.p === 'noun'); } catch (e) { if (picker === k && k.pk === key) { if (!page) box.textContent = ''; box.insertAdjacentHTML('beforeend', `<p class="red">${k.photos.length ? 'Chưa tải thêm được ảnh.' : navigator.onLine === false ? 'Bạn đang mất mạng nên chưa tìm được ảnh chụp.' : 'Kho ảnh đang bận hoặc tạm giới hạn lượt tìm. Chờ khoảng một phút.'} <button type="button" class="link" data-act="rephoto">Thử lại</button></p>`); } return; }
   if (picker !== k || k.pk !== key) return;
-  if (!page) { box.textContent = ''; const t = $('#photo-note', k.el); t.hidden = !note; t.textContent = nearNote[note] ?? ''; }
+  if (!page) box.textContent = '';
   const at = k.photos.length; k.photos.push(...r);
   box.insertAdjacentHTML('beforeend', r.map((p, i) => `<button type="button" data-act="photo" data-i="${at + i}" aria-pressed="false" title="${esc(p.title)}"><img src="${esc(p.thumb)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer"></button>`).join(''));
-  if (!k.photos.length) box.innerHTML = '<p>Không có ảnh chụp cho từ này. Thử tìm bằng một từ cụ thể hơn.</p>'; else more.hidden = r.length < 6 || page > 4;
+  if (!k.photos.length) box.innerHTML = '<p>Không có ảnh chụp cho từ này. Thử tìm bằng một từ cụ thể hơn.</p>'; else more.hidden = !r.length || page > 6;
 }
 async function loadPics() {
   const k = picker, n = ++k.n, box = $('.pics', k.el), ctx = k.ctx();
@@ -307,7 +306,6 @@ function setView() {
     <div class="set"><label for="s-acc">Giọng đọc</label>${sel('s-acc', s.accent, [['us', 'Mỹ'], ['uk', 'Anh']])}</div>
     <div class="set" style="border:0"><label for="s-auto">Tự phát âm khi ôn</label>${chk('s-auto', s.autoplay)}</div></section></div>
   <div class="col"><section class="plain col"><h2>Sao lưu</h2><p class="soft">${where}</p><button data-act="export">Tải file sao lưu</button><button data-act="copy">Sao chép nội dung sao lưu</button><label for="file">Khôi phục từ file</label><input type="file" id="file" accept=".json,application/json">${incoming ? `<p>${incoming.add.length} từ mới, ${incoming.update.length} từ cập nhật, ${incoming.same} từ giữ nguyên${incoming.broken ? `, ${incoming.broken} mục lỗi bị bỏ qua` : ''}.</p><div class="row"><button class="main" data-act="apply" ${incoming.add.length + incoming.update.length ? '' : 'disabled'}>Khôi phục</button><button data-act="cancelin">Hủy</button></div>` : ''}</section>
-  ${self.claude ? '' : `<section class="plain col"><h2>Ảnh từ Bing</h2><p class="soft">Cần một chương trình nhỏ chạy trên máy tính này. Khi chưa bật hoặc dùng trên điện thoại, app lấy ảnh từ Wikimedia.</p><ol class="soft"><li>Cài <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Python</a> nếu máy chưa có.</li><li><a href="may-tim-anh.zip" download>Tải máy tìm ảnh</a>, giải nén, mở file Chay-may-tim-anh và giữ cửa sổ đó mở.</li><li>Bấm nút dưới đây. Nếu trình duyệt hỏi quyền truy cập thiết bị hoặc mạng cục bộ, chọn Cho phép.</li></ol><button data-act="bing" aria-pressed="${W.bingOn()}">${W.bingOn() ? 'Tắt ảnh Bing' : 'Bật ảnh Bing'}</button><p id="bing-msg" role="status"></p></section>`}
   ${self.claude ? '' : '<section class="plain col"><h2>Dùng khi không có mạng</h2><p class="soft">Tải toàn bộ từ điển và kho hình, khoảng 60 MB.</p><button data-act="offline">Tải từ điển về máy</button></section>'}
   <section class="desk small"><p class="soft">Lịch ôn: FSRS. Từ điển: <a style="color:inherit" href="https://github.com/quangnd159/eve-dictionary">EVE</a>, tổng hợp từ Wiktionary (CC BY-SA 4.0), FVDP của Hồ Ngọc Đức (GPL-2.0), Tatoeba (CC BY 2.0 FR), Open English WordNet (CC BY 4.0), CEFR-J, Octanove, wordfreq, CMUdict. Hình: <a style="color:inherit" href="https://mulberrysymbols.org">Mulberry Symbols</a> © Steve Lee và <a style="color:inherit" href="https://openmoji.org">OpenMoji</a> (đều CC BY-SA 4.0), đã nén lại.${self.claude ? '' : ' Ảnh chụp và file phát âm: Wikimedia Commons, từ bạn tìm được gửi tới trang này, tác giả ghi dưới ảnh trên thẻ.'} Phần nghĩa thông dụng do AI soạn sẵn.</p></section></div></div>`;
 }
@@ -333,12 +331,6 @@ const ACT = {
   look: (b) => { if (dlg.open) dlg.close(); look(b.dataset.w); },
   study: () => begin(null), studyflag: () => begin(list().filter((i) => i.flag).map((i) => i.id)),
   pic: (b) => { const on = picker.get() === b.dataset.ref; picker.set(on ? '' : b.dataset.ref); picker.el.querySelectorAll('[data-act=pic]').forEach((x) => x.setAttribute('aria-pressed', !on && x === b)); },
-  bing: async (b) => {
-    if (W.bingOn()) { W.setBing(false); render(); return toast('Đã tắt ảnh Bing.'); }
-    const m = $('#bing-msg'); b.disabled = true; m.textContent = 'Đang kết nối…';
-    if (await W.ping()) { W.setBing(true); toast('Đã bật ảnh Bing.'); if (b.isConnected) render(); }
-    else { b.disabled = false; m.textContent = 'Chưa kết nối được. Kiểm tra cửa sổ máy tìm ảnh còn mở và trình duyệt đã được cho phép, rồi bấm lại.'; }
-  },
   morephoto: () => loadPhotos(picker.page + 1), rephoto: () => loadPhotos(picker.page),
   hintq: (b) => { picker.q = $('#pic-q', picker.el).value = b.dataset.q; loadPics(); },
   photo: async (b) => {

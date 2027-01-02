@@ -1,4 +1,4 @@
-// Ảnh chụp từ Wikimedia Commons (miễn phí, không cần khóa), hoặc từ Bing qua máy tìm ảnh chạy trên máy của bạn (thư mục may-tim-anh). Chỉ dùng ở bản web riêng (claude.ai chặn tải từ trang khác).
+// Ảnh cho từ: Bing trước, Wikimedia Commons sau. Cả hai gọi thẳng từ trình duyệt, không cần khóa hay máy chủ. Chỉ dùng ở bản web riêng (claude.ai chặn tải từ trang khác).
 const API = 'https://commons.wikimedia.org/w/api.php', memo = new Map();
 const RUDE = /\b(nud\w*|naked|sex\w*|porn\w*|penis|vagina|vulva|erotic\w*|breasts?|nipples?|genital\w*|masturbat\w*|corpse|autopsy)\b/i;
 const text = (html) => new DOMParser().parseFromString(html ?? '', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
@@ -10,22 +10,27 @@ export function parse(d, plain = text) {
     return [{ thumb: i.thumburl, title, by: [plain(m.Artist?.value).slice(0, 100) || 'Không rõ tác giả', plain(m.LicenseShortName?.value).slice(0, 40), i.descriptionurl] }];
   });
 }
-const NEAR = 'http://127.0.0.1:8777', KEY = 'oly-bing', from = new Map();
-export const bingOn = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
-export const setBing = (on) => on ? localStorage.setItem(KEY, '1') : localStorage.removeItem(KEY);
-const near = async (path, ms = 20000) => { const r = await fetch(NEAR + path, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { up: true }); return r; };
-export const ping = () => near('/ping', 60000).then(() => true, () => false); // chờ lâu vì trình duyệt có thể hỏi quyền
-export const parseNear = (d) => (d?.results ?? []).flatMap((p) => /^https:\/\/tse?\d+\.mm\.bing\.net\//.test(p.thumb) && /^https:\/\//.test(p.url) && !RUDE.test(p.title) ? [{ thumb: p.thumb, title: p.title, by: [String(p.site || 'Không rõ nguồn').slice(0, 100), 'qua Bing', p.url], near: true }] : []);
-// Trả về { list, note }: có Bing thì dùng Bing, không có thì lùi về Wikimedia và nói rõ lý do
-export async function search(q, page = 0) {
-  const k = q.toLowerCase().trim(); let note = '';
-  if (bingOn() && (!page || from.get(k) === 'bing')) {
-    const key = 'bing|' + k + '|' + page;
-    try { const list = memo.get(key) ?? parseNear(await (await near('/search?' + new URLSearchParams({ q, page }))).json()); if (list.length || page) { memo.set(key, list); from.set(k, 'bing'); return { list, note }; } note = 'none'; }
-    catch (e) { if (page) throw e; note = e.up ? 'fail' : 'off'; }
+// Bing cho lấy thẳng một ảnh thu nhỏ theo từ khóa, không cần khóa. Mỗi cụm từ chỉ ra một ảnh, nên hỏi nhiều cụm cùng lúc.
+const EXTRA = { n: ['photo', 'example', 'illustration', 'real life', 'close up', 'cartoon', 'drawing', 'clipart', 'scene', 'picture', 'art', 'vector'], o: ['person', 'people', 'photo', 'illustration', 'cartoon', 'situation', 'concept', 'example', 'scene', 'drawing', 'clipart', 'picture'] };
+export const phrases = (q, hints = [], noun = true) => [...new Set([q, ...hints.map((h) => q + ' ' + h), ...EXTRA[noun ? 'n' : 'o'].map((x) => q + ' ' + x)])];
+const bingUrl = (q, i) => `https://tse${i % 4 + 1}.mm.bing.net/th?` + new URLSearchParams({ q, w: 320, h: 240, c: 7, rs: 1, mkt: 'en-US', cc: 'US', setlang: 'en' });
+const SIZE = 9;
+async function bing(q, page, hints, noun) {
+  if (RUDE.test(q)) return [];
+  const qs = phrases(q, hints, noun).slice(page * SIZE, (page + 1) * SIZE), seen = new Set(); let down = 0;
+  const got = await Promise.all(qs.map(async (x, i) => { try { const r = await fetch(bingUrl(x, i), { signal: AbortSignal.timeout(10000), referrerPolicy: 'no-referrer' }); if (r.status === 404) return null; if (!r.ok) throw new Error('HTTP ' + r.status); const b = await r.blob(); return b.type.startsWith('image/') ? { x, b, id: b.size + '|' + new Uint8Array(await b.slice(-64).arrayBuffer()).join() } : null; } catch { down++; return null; } }));
+  if (qs.length && down === qs.length) throw new Error('bing');
+  return got.filter((g) => g && !seen.has(g.id) && seen.add(g.id)).map(({ x, b }) => ({ blob: b, thumb: URL.createObjectURL(b), title: x, by: ['Ảnh tìm trên Bing', x, 'https://www.bing.com/images/search?' + new URLSearchParams({ q: x })] }));
+}
+// Hai trang đầu lấy từ Bing, sau đó là Wikimedia. Bing không trả lời thì dùng Wikimedia ngay.
+const from = new Map();
+export async function search(q, page = 0, hints = [], noun = true) {
+  const key = [q.toLowerCase().trim(), noun, ...hints].join('|'), at = 'bing|' + key + '|' + page;
+  if (!page || (from.get(key) === 'bing' && page < 2)) {
+    try { const list = memo.get(at) ?? await bing(q, page, hints, noun); if (list.length) { memo.set(at, list); from.set(key, 'bing'); return list; } } catch { /* dùng Wikimedia */ }
+    if (!page) from.delete(key);
   }
-  if (!page) from.set(k, 'commons');
-  try { return { list: await commons(q, page), note }; } catch (e) { e.note = note; throw e; }
+  return commons(q, from.get(key) === 'bing' ? Math.max(0, page - 2) : page);
 }
 function commons(q, page) {
   const key = q.toLowerCase().trim() + '|' + page;
@@ -35,4 +40,4 @@ function commons(q, page) {
   }
   return memo.get(key);
 }
-export const blob = async (p) => { const r = p.near ? await near('/img?' + new URLSearchParams({ u: p.thumb })) : await fetch(p.thumb); if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); };
+export const blob = async (p) => { if (p.blob) return p.blob; const r = await fetch(p.thumb); if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); };
