@@ -106,6 +106,7 @@ nav a{flex:1;text-align:center;padding:11px 2px;font-size:14px}
 #pic-msg:empty{display:none}
 .steps{margin:0;padding-left:22px;display:grid;gap:6px}
 .famcard{display:grid;gap:6px;padding:14px;border:1.5px solid var(--rule);border-radius:12px;background:var(--paper)}.famcard.root{background:var(--tint);border-color:var(--violet)}.famcard .word{font-size:24px}.famcard .end{margin-left:auto}
+.phrow{display:flex;gap:8px;align-items:stretch}.phrow .pick{flex:1}.phr{display:flex;gap:10px;align-items:flex-start}.phr>div{display:grid;gap:3px;flex:1;min-width:0}.phr .ex,.phrow .ex{margin:0}.phrs:empty,#phr:empty{display:none}
 .fam{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .g3{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}.g3 .sheet{min-height:210px}
 .list.new li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 0}.list.new button{display:inline-flex;width:auto;flex:none;border:1.5px solid var(--rule);border-radius:10px;padding:8px 14px;background:var(--paper)}

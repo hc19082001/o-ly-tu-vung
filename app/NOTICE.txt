@@ -11,6 +11,8 @@ bổ sung họ từ từ danh sách từ phái sinh. EVE tổng hợp từ:
 - Octanove Vocabulary Profile C1/C2: CC BY-SA 4.0
 - wordfreq: dữ liệu CC BY-SA 4.0
 - CMUdict: BSD-2-Clause
+- Kết hợp từ (collocation): thống kê trong EVE từ FineWiki (CC BY-SA 4.0 / GFDL) và FineWeb-Edu (ODC-By 1.0), rút gọn bằng
+  tools/build_phrases.py; nghĩa Việt của một số cụm (tools/colloc_vi.tsv) do AI soạn cho app này
 - Nghĩa thông dụng cho người học: do AI (Claude) soạn sẵn, phát hành cùng EVE
 File phát âm (chỉ ở bản tự đặt trên máy chủ riêng) phát trực tiếp từ Wikimedia Commons, giấy phép theo từng file.
 Dùng cá nhân thì thoải mái. Khi phân phối lại, phải giữ phần ghi nguồn này và cung cấp script dựng cùng nguồn.

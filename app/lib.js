@@ -304,13 +304,28 @@ export function cleanItem(r) {
     if (!i && !pic && y.pic) ({ pic, by } = y); if (!i || !y.pic) { delete y.pic; delete y.by; }
   });
   const link = new Map((Array.isArray(r.x) ? r.x : []).filter((e) => Array.isArray(e) && keys.has(e[2])).map((e) => [str(e[0], 400), e[2]]));
+  // Cụm từ đi kèm: [cụm, nghĩa Việt, câu Anh, câu Việt]. Thẻ chưa từng chọn thì để trống hẳn, app tự lấy gợi ý
+  const c = Array.isArray(r.c) ? r.c.filter((y) => Array.isArray(y) && str(y[0], 80).trim()).map((y) => [str(y[0], 80).trim(), str(y[1], 200), str(y[2], 400), str(y[3], 400)]).slice(0, 12) : null;
   return {
-    id: idOf(r.w), w: str(r.w, 80).trim(), us: str(r.us, 120), uk: str(r.uk, 120), au: str(r.au, 400), ak: str(r.ak, 400), l: str(r.l, 4),
+    ...(c ? { c } : {}), id: idOf(r.w), w: str(r.w, 80).trim(), us: str(r.us, 120), uk: str(r.uk, 120), au: str(r.au, 400), ak: str(r.ak, 400), l: str(r.l, 4),
     s,
     x: pairs(r.x, 400, 400, 12).map((e) => link.has(e[0]) ? [...e, link.get(e[0])] : e), f: pairs(r.f, 60, 30, 20), note: str(r.note, 1000), pic, by,
     at: num(r.at), up: num(r.up), ed: num(r.ed), flag: !!r.flag, srs, intro,
     log: (Array.isArray(r.log) ? r.log : []).filter((l) => Array.isArray(l) && Number.isFinite(l[0]) && DIRS.includes(l[1]) && [1, 2, 3, 4].includes(l[2])).map((l) => l.slice(0, 3)).slice(-60),
   };
+}
+const KIND = { v: 'động từ', a: 'tính từ', n: 'danh từ', r: 'trạng từ', p: 'giới từ' };
+/* Nhóm cụm từ của một từ để hiển thị; dict: cụm có mục riêng trong từ điển */
+export function phraseGroups(w, o) {
+  if (!o) return []; const full = (x) => [x[0], x[1] ?? '', x[2] ?? '', x[3] ?? ''], up = (s) => s[0].toUpperCase() + s.slice(1);
+  return [['p', 'Cụm động từ (phrasal verb)'], ['i', 'Thành ngữ, cụm hay gặp'], ['n', 'Từ ghép']].filter(([k]) => o[k]?.length).map(([k, t]) => ({ k, t, dict: true, rows: o[k].map(full) }))
+    .concat((o.c ?? []).map(([l, a]) => ({ k: l, t: l[0] === '_' ? `${w} + ${KIND[l[1]]}` : `${up(KIND[l[0]])} + ${w}`, rows: a.map(full) })));
+}
+/* Chọn sẵn vài cụm, lần lượt mỗi nhóm một cụm để đủ kiểu */
+export function phrasePicks(groups, n = 4) {
+  const order = [...groups].sort((a, b) => (a.k === 'n') - (b.k === 'n')), out = [];
+  for (let i = 0; out.length < n && order.some((g) => g.rows[i]); i++) for (const g of order) if (g.rows[i] && out.length < n && !out.some((x) => x[0] === g.rows[i][0])) out.push(g.rows[i]);
+  return out;
 }
 /* Đồng bộ hai máy: so ba bên. base: mốc sửa (up) của từng thẻ ở lần đồng bộ trước trên máy này.
    Chỉ một bên đổi thì lấy bên đó. Cả hai cùng đổi thì ghép: nội dung theo lần sửa thẻ mới nhất, lịch ôn theo lần ôn mới nhất. */

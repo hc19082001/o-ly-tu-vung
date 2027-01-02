@@ -159,6 +159,27 @@ function undo() {
   S.save({ ...old, up: Date.now() }); study.undo = null; study.done--;
   setCard({ id: old.id, dir }); render();
 }
+/* ---------- Cụm từ đi kèm: cụm động từ, thành ngữ, collocation ---------- */
+const phrMemo = new Map(); // từ → nhóm cụm từ; lỗi mạng thì không nhớ để lần sau tra lại
+async function phrOf(w) { const k = w.toLowerCase(); if (!phrMemo.has(k)) phrMemo.set(k, L.phraseGroups(w, await D.phrases(w))); return phrMemo.get(k); }
+const phrText = ([c, v, e, t]) => `<span><b lang="en">${esc(c)}</b>${v ? ` <span>${esc(v)}</span>` : ''}</span>${e ? `<span class="ex"><span lang="en">${esc(e)}</span>${t ? `<i>${esc(t)}</i>` : ''}</span>` : ''}`;
+const phrStudy = (a) => a.length ? `<b>Cụm từ hay gặp</b><ul class="fam">${a.map((x) => `<li class="phr">${sayBtn(x[0])}<div>${phrText(x)}</div></li>`).join('')}</ul>` : '';
+const phrSlot = (it) => `<div class="col phrs" style="gap:6px" data-phr="${esc(it.id)}">${phrStudy(it.c ?? (phrMemo.has(it.w.toLowerCase()) ? L.phrasePicks(phrMemo.get(it.w.toLowerCase())) : []))}</div>`;
+async function phrFill(it) { // thẻ cũ chưa chọn cụm nào: lấy sẵn vài cụm từ từ điển
+  if (it.c || phrMemo.has(it.w.toLowerCase())) return; const g = await phrOf(it.w).catch(() => null);
+  const box = g && [...document.querySelectorAll('[data-phr]')].find((x) => x.dataset.phr === it.id); if (box) box.innerHTML = phrStudy(L.phrasePicks(g));
+}
+// Khi thêm từ: add.ph = nhóm cụm từ, add.pc = các cụm đang chọn
+async function phrLoad(mine) {
+  mine.pe = false; try { mine.ph = await phrOf(mine.rec.w); mine.pc ??= new Map(L.phrasePicks(mine.ph).map((x) => [x[0], x])); } catch { mine.pe = true; }
+  if (add === mine && $('#phr')) $('#phr').innerHTML = phrPick();
+}
+function phrPick() {
+  if (add.pe) return '<p class="soft">Chưa tải được cụm từ. <button class="link" data-act="phretry">Thử lại</button></p>'; if (!add.ph) return '<p class="soft">Đang tìm cụm từ…</p>'; if (!add.ph.length) return '';
+  const have = !!S.items.get(L.idOf(add.rec.w)), all = add.pall ?? new Set();
+  return `<div><b>Cụm từ nên học</b>${have ? '' : '<p class="soft">Cụm được chọn sẽ hiện trên thẻ khi ôn, tối đa 12 cụm.</p>'}</div>${add.ph.map((g, i) => { const n = all.has(i) ? g.rows.length : 3; return `<div class="col" style="gap:8px"><p class="soft"><b>${esc(g.t)}</b></p>${g.rows.slice(0, n).map((x) => `<div class="phrow"><label class="pick">${have ? '' : `<input type="checkbox" name="phr" value="${esc(x[0])}" ${add.pc.has(x[0]) ? 'checked' : ''}>`}<span>${phrText(x)}</span></label>${g.dict ? `<button data-act="look" data-w="${esc(x[0])}" aria-label="Tra ${esc(x[0])}">Tra</button>` : ''}</div>`).join('')}${g.rows.length > n ? `<div><button data-act="phrall" data-i="${i}">Xem thêm ${g.rows.length - n} cụm</button></div>` : ''}</div>`; }).join('')}`;
+}
+const withPhr = (it) => add.pc ? { ...it, c: [...add.pc.values()] } : it;
 const famKey = (w, p) => w + '|' + p, famMemo = new Map(); // nghĩa của họ từ, tra lúc ôn nên thẻ cũ cũng có
 const famLine = ([w, p]) => { const m = famMemo.get(famKey(w, p)); return `<b lang="en">${esc(w)}</b>${m?.p || p ? ` <span class="tag">${esc(pos(m?.p || p))}</span>` : ''} <span class="${m?.v ? '' : 'soft'}">${m ? esc(m.v || 'chưa có nghĩa trong từ điển') : '…'}</span>`; };
 const famStudy = (f) => f.length ? `<div class="col" style="gap:4px"><b>Họ từ</b><ul class="fam">${f.map((x) => `<li data-fam="${esc(famKey(...x))}">${famLine(x)}</li>`).join('')}</ul></div>` : '';
@@ -175,7 +196,7 @@ function studyView() {
     const flagged = study.only;
     return `<section class="sheet hero"><h1>${study.done ? 'Xong lượt ôn này' : 'Hết thẻ cần ôn'}</h1><p>${study.done ? `Bạn đã trả lời ${study.done} thẻ.` : ''} ${flagged ? '' : 'Thẻ tiếp theo sẽ tự hiện khi đến hạn.'}</p><div class="row"><button class="main" data-act="endstudy">Về trang ôn tập</button><a class="btn" href="#game">Luyện tập</a>${study.undo ? '<button data-act="undo">Hoàn tác thẻ vừa rồi</button>' : ''}</div></section>`;
   }
-  famFill(it.f); // tra từ lúc còn ở mặt trước để lật thẻ là có ngay
+  phrFill(it); famFill(it.f); // tra từ lúc còn ở mặt trước để lật thẻ là có ngay
   const left = study.only ? study.only.length : L.queue(list(), S.settings, Date.now()).total, ve = cur.dir === 've', c = it.srs[cur.dir];
   const kind = !c ? 'Từ mới' : c.state === 2 ? 'Ôn lại' : 'Đang học';
   let body;
@@ -188,7 +209,7 @@ function studyView() {
     const p = L.preview(it, cur.dir, Date.now(), S.settings), hint = !study.verdict || study.verdict === 'right' ? 3 : study.verdict === 'near' && !ve ? 2 : 1, did = { pick: 'chọn', hear: 'chọn', spell: 'xếp' }[study.q?.k] ?? 'gõ';
     const say1 = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${esc(study.typed.trim())}”`, wrong: `Chưa đúng, bạn ${did} “${esc(study.typed.trim())}”`, blank: 'Đáp án' }[study.verdict];
     body = `${say1 ? `<p class="verdict ${study.verdict === 'right' ? '' : 'red'}">${say1}</p>` : ''}<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>
-      ${facts(it)}${it.note ? `<p>${esc(it.note)}</p>` : ''}${famStudy(it.f)}
+      ${facts(it)}${it.note ? `<p>${esc(it.note)}</p>` : ''}${phrSlot(it)}${famStudy(it.f)}
       <div class="foot rates">${['Quên', 'Khó', 'Được', 'Dễ'].map((t, i) => `<button class="r${i + 1} ${hint === i + 1 ? 'hint' : ''}" data-act="grade" data-g="${i + 1}">${t}<small>${p[i]}</small></button>`).join('')}</div>`;
   }
   return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${kind}, ${study.q ? { ...Object.fromEntries(Object.entries(REVIEW).map(([k, v]) => [k, v[0].toLowerCase()])), hear: 'nghe và chọn' }[study.q.k] : ve ? 'Việt → Anh' : 'Anh → Việt'}</span><span class="soft" style="margin-left:auto">Còn ${left} thẻ</span></div><div class="prog"><i style="width:${100 * study.done / (study.done + left)}%"></i></div>
@@ -219,7 +240,7 @@ async function look(q) {
     if (r) Object.assign(add, { rec: r.rec, from: r.from }); else add.sug = L.spelling(q, await D.words());
   } catch { add.err = 'Không tải được từ điển. Kiểm tra mạng rồi thử lại.'; }
   if (add !== mine) return;
-  add.busy = false; draftRec = add.rec; if (route() === 'them-tu') render(); window.scrollTo({ top: 0 });
+  add.busy = false; draftRec = add.rec; if (add.rec) phrLoad(add); if (route() === 'them-tu') render(); window.scrollTo({ top: 0 });
 }
 // pics: hình đã chọn theo số thứ tự nghĩa trong từ điển
 const fromRec = (r, idx, pics = add.pics ?? {}) => {
@@ -237,7 +258,7 @@ function addView() {
     <div class="word" lang="en">${esc(r.w)}</div><div class="row">${sayBtn(r.w, '*')}${ipaHtml(r)}${r.l ? `<span class="tag">Trình độ ${esc(r.l)}</span>` : ''}</div>
     ${have ? `<p><b>Từ này đã có trong sổ.</b></p><div><button class="main" data-act="edit" data-id="${esc(have.id)}">Mở thẻ</button></div>` : '<p>Chọn nghĩa bạn muốn học, nên chọn một đến ba nghĩa. Mỗi nghĩa có thể gắn một hình riêng ở phần bên dưới.</p>'}
     <div class="col" style="gap:10px">${r.s.map((s, i) => `<label class="pick">${have ? '' : `<input type="checkbox" name="sense" value="${i}" ${i ? '' : 'checked'}>`}<span>${sensesHtml([s])}${exHtml((s.x ?? []).slice(0, 2))}</span></label>`).join('')}</div>
-    ${have ? '' : '<div class="col" id="pics" style="gap:8px"></div>'}
+    ${have ? '' : '<div class="col" id="pics" style="gap:8px"></div>'}<div class="col" id="phr" style="gap:14px">${phrPick()}</div>
     ${r.x?.length ? `<div class="col" style="gap:8px"><b>Câu ví dụ khác</b>${exHtml(r.x)}</div>` : ''}${famHtml(r.f ?? [])}
     ${r.s.some((s) => s.ai) ? '<p class="soft small">Nghĩa và câu ví dụ trong các ô chọn do AI soạn sẵn trong bộ từ điển mở EVE, có thể có chỗ chưa chuẩn.</p>' : ''}
     ${have ? '' : '<div class="row"><button class="main" data-act="save">Lưu vào sổ từ</button><button data-act="presave">Sửa trước khi lưu</button></div>'}</section>`;
@@ -254,6 +275,7 @@ let draft = null; // {it, isNew}
 const newKey = () => 'n' + Math.random().toString(36).slice(2, 10);
 const rowS = (s = {}) => `<div class="edit" data-row="s" data-k="${esc(s.k || newKey())}" data-g="${esc(s.g ?? '')}" data-i="${esc(s.i ?? '')}"><select aria-label="Từ loại">${[...new Set(['', ...Object.keys(POS), s.p ?? ''])].map((p) => `<option value="${esc(p)}" ${p === (s.p ?? '') ? 'selected' : ''}>${esc(pos(p) || 'Từ loại')}</option>`).join('')}</select><input class="v2" aria-label="Nghĩa tiếng Việt" placeholder="Nghĩa tiếng Việt" value="${esc(s.v ?? '')}"><button data-act="delrow">Xóa</button><textarea rows="2" aria-label="Nghĩa tiếng Anh" placeholder="Nghĩa tiếng Anh" lang="en">${esc(s.d ?? '')}</textarea></div>`;
 const rowX = (x = ['', '']) => `<div class="edit two2" data-row="x" data-k="${esc(x[2] ?? '')}"><textarea style="grid-column:auto" rows="2" aria-label="Câu tiếng Anh" placeholder="Câu tiếng Anh" lang="en">${esc(x[0])}</textarea><textarea style="grid-column:auto" rows="2" aria-label="Bản dịch" placeholder="Bản dịch">${esc(x[1])}</textarea><button data-act="delrow">Xóa</button></div>`;
+const rowC = (x = ['', '', '', '']) => `<div class="edit two2" data-row="c" data-x="${esc(JSON.stringify([x[2] ?? '', x[3] ?? '']))}"><textarea style="grid-column:auto" rows="1" aria-label="Cụm từ" placeholder="Cụm từ tiếng Anh" lang="en">${esc(x[0])}</textarea><textarea style="grid-column:auto" rows="1" aria-label="Nghĩa của cụm" placeholder="${esc(x[3] ? 'Nghĩa (đã có câu dịch)' : 'Nghĩa tiếng Việt')}">${esc(x[1])}</textarea><button data-act="delrow">Xóa</button></div>`;
 function openEdit(it, isNew) {
   draft = { it, isNew };
   dlg.innerHTML = `<form class="col" data-form="edit"><h2>${isNew ? 'Thẻ mới' : 'Sửa thẻ'}</h2>
@@ -261,6 +283,7 @@ function openEdit(it, isNew) {
     <b>Nghĩa</b><div class="col" id="e-s">${(it.s.length ? it.s : [{}]).map(rowS).join('')}</div><div><button type="button" data-act="adds">Tự nhập nghĩa</button></div><div class="col tips" id="t-s"></div>
     <div class="col" id="e-pics" style="gap:8px"></div>
     <b>Câu ví dụ</b><div class="col" id="e-x">${it.x.map(rowX).join('')}</div><div><button type="button" data-act="addx">Tự nhập câu</button></div><div class="col tips" id="t-x"></div>
+    <b>Cụm từ đi kèm</b><div class="col" id="e-c">${(it.c ?? []).map(rowC).join('')}</div><div><button type="button" data-act="addc">Tự nhập cụm từ</button></div><div class="col tips" id="t-c"></div>
     <div class="field"><label for="e-f">Họ từ, cách nhau bằng dấu phẩy</label><input id="e-f" value="${esc(it.f.map((f) => f[0]).join(', '))}" lang="en"></div><div class="col tips" id="t-f"></div>
     <div class="field"><label for="e-n">Ghi chú</label><textarea id="e-n" rows="2">${esc(it.note)}</textarea></div>
     <p class="red" id="e-err" role="alert"></p>
@@ -273,6 +296,7 @@ function openEdit(it, isNew) {
 }
 const readS = () => [...dlg.querySelectorAll('[data-row=s]')].map((r) => ({ p: $('select', r).value, v: $('input', r).value.trim(), d: $('textarea', r).value.trim(), g: r.dataset.g, i: r.dataset.i, k: r.dataset.k })).filter((x) => x.v || x.d);
 const readX = () => [...dlg.querySelectorAll('[data-row=x]')].map((r) => [...[...r.querySelectorAll('textarea')].map((t) => t.value.trim()), r.dataset.k]).filter((e) => e[0]);
+const readC = () => [...dlg.querySelectorAll('[data-row=c]')].map((r) => [...[...r.querySelectorAll('textarea')].map((t) => t.value.trim()), ...JSON.parse(r.dataset.x)]).filter((e) => e[0]);
 const readF = () => $('#e-f').value.split(',').map((t) => t.trim()).filter(Boolean);
 // Gợi ý từ từ điển ngay trong lúc sửa: nghĩa, câu ví dụ, họ từ chưa có trên thẻ
 async function loadTips() {
@@ -280,17 +304,21 @@ async function loadTips() {
   let r = null, bad = ''; try { r = w ? await D.lookup(w) : null; } catch { bad = 'err'; }
   if (draft !== d || $('#e-w')?.value.trim() !== w) return;
   d.rec = r && !r.from ? r.rec : null; d.tip = bad; drawTips();
+  const g = d.rec && await phrOf(d.rec.w).catch(() => null); if (!g || draft !== d || !dlg.open || $('#e-w')?.value.trim() !== w) return;
+  if (!d.it.c && !d.ph && !readC().length) L.phrasePicks(g).forEach((x) => addRow('#e-c', rowC(x))); // thẻ cũ: điền sẵn các cụm đang hiện khi ôn
+  d.ph = g.flatMap((y) => y.rows.map((x) => [x, y.t])); drawTips();
 }
 const same = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
 function drawTips() {
   const { rec: r, tip, all } = draft, s = readS(), x = readX(), f = readF().map((y) => y.toLowerCase());
   $('#t-s').innerHTML = tip === 'wait' ? '<p class="soft">Đang tìm gợi ý…</p>' : tip ? '<p class="red">Chưa tải được gợi ý từ từ điển. <button type="button" class="link" data-act="retip">Thử lại</button></p>' : '';
-  $('#t-x').textContent = $('#t-f').textContent = ''; if (!r) return;
+  $('#t-x').textContent = $('#t-f').textContent = $('#t-c').textContent = ''; if (!r) return;
   const box = (id, title, rows, n) => { if (rows.length) $('#' + id).innerHTML = `<p class="soft"><b>${title}</b></p>${(all?.[id] ? rows : rows.slice(0, n)).join('')}${!all?.[id] && rows.length > n ? `<div><button type="button" data-act="alltips" data-v="${id}">Xem thêm ${rows.length - n} gợi ý</button></div>` : ''}`; };
   const row = (act, i, html, name) => `<div class="tip"><div>${html}</div><button type="button" data-act="${act}" data-i="${i}" aria-label="Thêm ${esc(name)}">Thêm</button></div>`;
   box('t-s', 'Nghĩa khác trong từ điển', r.s.flatMap((y, i) => s.some((o) => o.p === y.p && (y.v ? same(o.v, y.v) : same(o.d, y.d ?? ''))) ? [] : [row('tips', i, sensesHtml([y]) + exHtml((y.x ?? []).slice(0, 1)), 'nghĩa ' + (y.v || y.d))]), 3);
   draft.ex = [...r.s.flatMap((y) => { const k = s.find((o) => o.p === y.p && same(o.v, y.v))?.k ?? ''; return (y.x ?? []).map((e) => [e[0], e[1], k]); }), ...(r.x ?? [])].filter((e, i, a) => a.findIndex((o) => o[0] === e[0]) === i);
   box('t-x', 'Câu ví dụ khác trong từ điển', draft.ex.flatMap((e, i) => x.some((o) => same(o[0], e[0])) ? [] : [row('tipx', i, exHtml([e]), 'câu ' + e[0])]), 3);
+  { const c = readC(); box('t-c', 'Cụm từ khác trong từ điển', (draft.ph ?? []).flatMap(([y, t], i) => c.some((o) => same(o[0], y[0])) ? [] : [row('tipc', i, `<span class="soft small">${esc(t)}</span>` + phrText(y), 'cụm ' + y[0])]), 4); }
   const fam = (r.f ?? []).filter(([w]) => !f.includes(w.toLowerCase()));
   $('#t-f').innerHTML = fam.length ? `<p class="soft"><b>Bấm để thêm vào họ từ</b></p><div class="chips">${fam.map(([w, p]) => `<button type="button" data-act="tipf" data-w="${esc(w)}" lang="en">${esc(w)} <small lang="vi">${esc(pos(p))}</small></button>`).join('')}</div>` : '';
 }
@@ -305,7 +333,7 @@ function saveEdit() {
   s.sort((a, b) => !a.v - !b.v);
   const f = readF().map((t) => [t, (it.f.find((o) => o[0] === t) ?? draft.rec?.f?.find((o) => o[0] === t))?.[1] ?? '']);
   const pics = draft.pics, top = pics[s[0].k] ?? pics.x;
-  const out = L.cleanItem({ ...(isNew ? it : now), w, us: $('#e-us').value.trim(), uk: $('#e-uk').value.trim(), s: s.map((y, i) => i ? { ...y, ...pics[y.k] } : y), x, f, note: $('#e-n').value.trim(), pic: top?.pic ?? '', by: top?.by ?? null, up: Date.now() });
+  const out = L.cleanItem({ ...(isNew ? it : now), w, us: $('#e-us').value.trim(), uk: $('#e-uk').value.trim(), s: s.map((y, i) => i ? { ...y, ...pics[y.k] } : y), x, f, ...(it.c || draft.ph || readC().length ? { c: readC() } : {}), note: $('#e-n').value.trim(), pic: top?.pic ?? '', by: top?.by ?? null, up: Date.now() });
   if (isNew && S.items.has(out.id)) return err('Từ này đã có trong sổ.');
   dlg.close(); if (isNew) return store(out);
   S.save({ ...out, id: it.id, ed: Date.now() }); toast('Đã lưu thẻ.'); render();
@@ -629,8 +657,9 @@ const ACT = {
   },
   ownpic: () => $('#pic-file', picker.el).click(),
   show, undo, grade: (b) => grade(+b.dataset.g), endstudy: () => { study = null; render(); },
-  save: () => { const p = picked(); if (!p.length) return toast('Hãy chọn ít nhất một nghĩa.'); store(fromRec(add.rec, p)); },
-  presave: () => { const p = picked(); openEdit(fromRec(add.rec, p.length ? p : [0]), true); },
+  save: () => { const p = picked(); if (!p.length) return toast('Hãy chọn ít nhất một nghĩa.'); store(withPhr(fromRec(add.rec, p))); },
+  phretry: () => phrLoad(add), phrall: (b) => { add.pall = new Set(add.pall).add(+b.dataset.i); $('#phr').innerHTML = phrPick(); },
+  presave: () => { const p = picked(); openEdit(withPhr(fromRec(add.rec, p.length ? p : [0])), true); },
   manual: () => openEdit(L.cleanItem({ w: add.q, at: Date.now(), up: Date.now() }), true),
   edit: (b) => { const i = S.items.get(b.dataset.id); if (i) openEdit(i, false); },
   adds: () => { $('#e-s').insertAdjacentHTML('beforeend', rowS()); $('#e-s').lastElementChild.querySelector('[data-act]').type = 'button'; },
@@ -638,6 +667,7 @@ const ACT = {
   delrow: (b) => { const s = b.closest('[data-row=s]'); b.closest('[data-row]').remove(); drawTips(); if (s) loadPics(); },
   tips: (b) => { const y = draft.rec.s[+b.dataset.i]; if (!roomFor('s', 'nghĩa')) return; const k = readS().some((o) => o.k === L.keyOf(y)) ? newKey() : L.keyOf(y); addRow('#e-s', rowS({ ...y, k })); const e = y.x?.[0] && [...y.x[0].slice(0, 2), k]; if (e && !readX().some((o) => same(o[0], e[0])) && readX().length < 12) addRow('#e-x', rowX(e)); drawTips(); loadPics(); toast('Đã thêm nghĩa' + (e ? ' và câu ví dụ.' : '.')); },
   tipx: (b) => { if (!roomFor('x', 'câu ví dụ')) return; addRow('#e-x', rowX(draft.ex[+b.dataset.i])); drawTips(); toast('Đã thêm câu ví dụ.'); },
+  tipc: (b) => { if (!roomFor('c', 'cụm từ')) return; addRow('#e-c', rowC(draft.ph[+b.dataset.i][0])); drawTips(); toast('Đã thêm cụm từ.'); }, addc: () => { if (roomFor('c', 'cụm từ')) addRow('#e-c', rowC()); },
   tipf: (b) => { $('#e-f').value = [...readF(), b.dataset.w].join(', '); drawTips(); },
   alltips: (b) => { draft.all = { ...draft.all, [b.dataset.v]: true }; drawTips(); }, retip: () => loadTips(), close: () => dlg.close(),
   delete: () => { const old = S.items.get(draft.it.id); dlg.close(); S.remove(old.id); if (study?.cur?.id === old.id) advance(); else render(); toast(`Đã xóa “${old.w}”.`, 'Hoàn tác', () => { S.save({ ...old, up: Date.now() }); render(); }); },
@@ -689,7 +719,8 @@ document.addEventListener('input', async (e) => {
 });
 const SET = { 's-new': (t) => ({ newPerDay: +t.value }), 's-rev': (t) => ({ reverse: t.checked }), 's-ret': (t) => ({ retention: +t.value }), 's-acc': (t) => ({ accent: t.value }), 's-auto': (t) => ({ autoplay: t.checked }) };
 document.addEventListener('change', async (e) => {
-  const t = e.target; if (t.id === 's-look') setLook(t.value); if (SET[t.id]) S.configure(SET[t.id](t));
+  const t = e.target; if (t.name === 'phr') { const x = add.ph.flatMap((g) => g.rows).find((y) => y[0] === t.value); if (!t.checked) add.pc.delete(t.value); else if (add.pc.size < 12) add.pc.set(t.value, x); else { t.checked = false; toast('Mỗi thẻ chứa tối đa 12 cụm từ.'); } }
+  if (t.id === 's-look') setLook(t.value); if (SET[t.id]) S.configure(SET[t.id](t));
   if (t.id === 'pic-file') { ownPic(t.files[0]); t.value = ''; }
   if (t.name === 'sense' && picker && !picker.q) loadPics();
   if (t.id === 'sort') { sort = t.value; $('#rows').innerHTML = rows(); }

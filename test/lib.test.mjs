@@ -171,3 +171,9 @@ test('đồng bộ: trộn sổ từ hai máy', () => {
   const und = { ...a0, up: T + 99 }; r = go(bk(und), rem({}, A), { a: A.up }); assert.ok(!r.cards.a.srs.ev); // hoàn tác không bị ghi đè
   const s = L.mergeBooks({ cards: {}, settings: { at: 5, newPerDay: 20, fams: ['a'], best: { m: 9 } } }, { cards: {}, settings: { at: 3, newPerDay: 10, fams: ['b'], best: { m: 4 } } }, {}, N).settings; assert.equal(s.newPerDay, 20); assert.deepEqual(s.fams.sort(), ['a', 'b']); assert.equal(s.best.m, 4);
 });
+test('cụm từ: nhóm, chọn sẵn, lưu trên thẻ', () => {
+  const g = L.phraseGroups('look', { p: [['look at', 'nhìn'], ['look for', 'tìm']], n: [['look book', 'x']], c: [['_r', [['look closely', '', 'Look closely.', 'Nhìn kỹ.']]], ['a_', [['a close look', 'cái nhìn kỹ']]]] });
+  assert.deepEqual(g.map((x) => x.t), ['Cụm động từ (phrasal verb)', 'Từ ghép', 'look + trạng từ', 'Tính từ + look']); assert.ok(g.every((x) => x.rows.every((r) => r.length === 4)));
+  assert.deepEqual(L.phrasePicks(g, 4).map((x) => x[0]), ['look at', 'look closely', 'a close look', 'look book']); assert.deepEqual(L.phraseGroups('x', null), []); assert.deepEqual(L.phrasePicks([]), []);
+  const it = mk('look'); assert.ok(!('c' in L.cleanItem(it))); assert.deepEqual(L.cleanItem({ ...it, c: [] }).c, []); assert.deepEqual(L.cleanItem({ ...it, c: [['look at', 'nhìn'], [' '], 5] }).c, [['look at', 'nhìn', '', '']]);
+});
