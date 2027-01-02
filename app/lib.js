@@ -109,7 +109,20 @@ export function famMeaning(rec, p) {
   const all = (rec?.s ?? []).filter((s) => s.v), fit = all.filter((s) => s.p === p), s = fit.length ? fit : all;
   return { p: p || s[0]?.p || '', v: [...new Set(s.map((x) => x.v))].slice(0, 2).join('; ') };
 }
-export const meaning = (it) => it.s[0]?.v ?? '';
+export const meaning = (it, i = 0) => it.s[i]?.v || (it.s[0]?.v ?? '');
+/* Từ nhiều nghĩa: mỗi nghĩa có mã k, hình riêng, và câu ví dụ ghi mã nghĩa ở phần tử thứ ba.
+   Hình của nghĩa đầu nằm ở it.pic (như thẻ cũ), hình của các nghĩa sau nằm ở it.s[i].pic */
+export const keyOf = (s) => { let h = 5381; for (const c of `${s.p ?? ''}|${s.v ?? ''}|${s.d ?? ''}`) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return h.toString(36); };
+export const senses = (it) => { const a = it.s.flatMap((s, i) => s.v ? [i] : []); return a.length ? a : [0]; };
+export const picOf = (it, i = 0) => (i ? it.s[i]?.pic : it.pic) || '';
+export const hasPic = (it) => it.s.some((_, i) => picOf(it, i)) || !!it.pic;
+const some = (a, rnd) => a[Math.floor(rnd() * a.length)];
+const senseOf = (it, k) => it.s.length < 2 ? 0 : k ? it.s.findIndex((s) => s.k === k) : -1; // -1: chưa rõ câu thuộc nghĩa nào
+// Thẻ cũ chưa ghi câu nào thuộc nghĩa nào: dò lại theo từ điển
+export function relink(it, rec) {
+  const x = it.x.map((e) => { if (e[2]) return e; const y = rec.s.find((s) => (s.x ?? []).some((o) => o[0] === e[0])), s = y && it.s.find((o) => o.v === y.v && o.p === y.p); return s ? [e[0], e[1], s.k] : e; });
+  return x.some((e, i) => e !== it.x[i]) ? { ...it, x } : it;
+}
 export const learned = (items) => items.filter((i) => DIRS.some((d) => i.srs[d]?.reps > 0) && meaning(i));
 // Ưu tiên từ sai trong game, hay quên, sắp quên
 export function weakest(items, n, now, rnd = Math.random) {
@@ -128,9 +141,8 @@ export function quiz(items, n, now, rnd = Math.random) {
   const pool = weakest(items, Infinity, now, rnd);
   if (pool.length < 4) return [];
   return shuffle(pool.slice(0, n), rnd).map((it, k) => {
-    const others = shuffle(pool.filter((o) => o.id !== it.id), rnd).sort((a, b) => (b.s[0].p === it.s[0].p) - (a.s[0].p === it.s[0].p));
-    return { id: it.id, dir: k % 2 ? 've' : 'ev', options: shuffle([it, ...others.slice(0, 3)], rnd).map((o) => o.id) };
-  });
+    const i = some(senses(it), rnd); return { id: it.id, dir: k % 2 ? 've' : 'ev', ...(i ? { i } : {}), options: choices(it, pool, rnd, i) };
+  }).filter((q) => q.options.length > 1);
 }
 
 /* ---------- Luyện tập ---------- */
@@ -140,23 +152,28 @@ export function blank(text, w) {
   const m = [...text.matchAll(new RegExp(`(?<![\\w-])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${end}(?![\\w-])`, 'gi'))];
   return m.length === 1 ? [text.slice(0, m[0].index), m[0][0], text.slice(m[0].index + m[0][0].length)] : null;
 }
-export const clozes = (it) => it.x.flatMap(([en, vi]) => { const b = blank(en, it.w); return b && vi ? [[...b, vi]] : []; });
+export const clozes = (it) => it.x.flatMap(([en, vi, k]) => { const b = blank(en, it.w); return b && vi ? [k ? [...b, vi, k] : [...b, vi]] : []; });
 export const spellable = (w) => /^[a-z]+(?:[ '-][a-z]+)*$/i.test(w) && (w.match(/[a-z]/gi).length >= 3) && w.length <= 14;
 export function letters(w, rnd = Math.random) { const a = [...w.toLowerCase()].filter((c) => /[a-z]/.test(c)); if (new Set(a).size < 2) return a; for (;;) { const s = shuffle(a, rnd); if (s.join() !== a.join()) return s; } }
-export function choices(it, pool, rnd = Math.random) {
-  const seen = new Set([norm(meaning(it))]), same = (o) => o.s[0].p === it.s[0].p;
-  const other = shuffle(pool.filter((o) => o.id !== it.id && meaning(o)), rnd).sort((a, b) => same(b) - same(a)).filter((o) => !seen.has(norm(meaning(o))) && seen.add(norm(meaning(o))));
+// i: nghĩa đang hỏi. Bỏ từ nào trùng với bất kỳ nghĩa nào của từ này, để không có hai đáp án đúng
+export function choices(it, pool, rnd = Math.random, i = 0) {
+  const ask = meaning(it, i), twin = (a, b) => norm(a) === norm(b) || overlap(a, b), seen = new Set([norm(ask)]), same = (o) => o.s[0].p === it.s[i]?.p;
+  const clash = (o) => o.s.some((s) => s.v && twin(s.v, ask)) || it.s.some((s) => s.v && twin(s.v, meaning(o)));
+  const other = shuffle(pool.filter((o) => o.id !== it.id && meaning(o) && !clash(o)), rnd).sort((a, b) => same(b) - same(a)).filter((o) => !seen.has(norm(meaning(o))) && seen.add(norm(meaning(o))));
   return shuffle([it, ...other.slice(0, 3)], rnd).map((o) => o.id);
 }
-const ask = (k, it, rnd) => k === 'cloze' ? { k, id: it.id, c: shuffle(clozes(it), rnd)[0] } : k === 'spell' ? { k, id: it.id, t: letters(it.w, rnd) } : { k, id: it.id };
+const ask = (k, it, rnd, i = 0) => {
+  if (k === 'cloze') { const all = clozes(it), mine = all.filter((c) => senseOf(it, c[4]) === i), c = some(mine.length ? mine : all, rnd), at = Math.max(0, senseOf(it, c[4])); return { k, id: it.id, c, ...(at ? { i: at } : {}) }; }
+  return { k, id: it.id, ...(i ? { i } : {}), ...(k === 'spell' ? { t: letters(it.w, rnd) } : {}) };
+};
 const CAN = { cloze: (i) => clozes(i).length > 0, spell: (i) => spellable(i.w) };
 // mode: quiz, listen, cloze, spell, hoặc test (trộn các dạng)
 export function drill(mode, items, n, now, rnd = Math.random) {
   if (mode === 'quiz') return quiz(items, n, now, rnd).map((q) => ({ k: 'pick', ...q }));
   const pool = weakest(items, Infinity, now, rnd); if (pool.length < 4) return [];
-  if (mode !== 'test') return shuffle(pool.filter(CAN[mode] ?? (() => true)).slice(0, n), rnd).map((i) => ask(mode, i, rnd));
+  if (mode !== 'test') return shuffle(pool.filter(CAN[mode] ?? (() => true)).slice(0, n), rnd).map((w) => ask(mode, w, rnd, some(senses(w), rnd)));
   const mix = ['pick', 'listen', 'cloze', 'type'];
-  return shuffle(pool.slice(0, n), rnd).map((it, i) => { const k = mix[i % 4]; return k === 'pick' ? { k, id: it.id, dir: i % 8 ? 've' : 'ev', options: choices(it, pool, rnd) } : ask(k === 'cloze' && !CAN.cloze(it) ? 'type' : k, it, rnd); });
+  return shuffle(pool.slice(0, n), rnd).map((it, n) => { const k = mix[n % 4], i = some(senses(it), rnd); return k === 'pick' ? { k, id: it.id, dir: n % 8 ? 've' : 'ev', ...(i ? { i } : {}), options: choices(it, pool, rnd, i) } : ask(k === 'cloze' && !CAN.cloze(it) ? 'type' : k, it, rnd, i); });
 }
 // Cách học từ mới: mở đầu theo cách đã chọn, phần luyện sau đó tùy độ khó
 export const WAYS = {
@@ -168,31 +185,40 @@ export const WAYS = {
 };
 // Xáo trộn: chia ngẫu nhiên cách học cho từng từ, dùng hết các cách rồi mới lặp lại. Chỉ chọn "qua hình" khi từ đã có hình.
 export function deal(fresh, rnd = Math.random) {
-  const fits = { picture: (w) => !!w.pic, context: (w) => w.x.some((x) => blank(x[0], w.w)) }; let deck = [];
+  const fits = { picture: hasPic, context: (w) => w.x.some((x) => blank(x[0], w.w)) }; let deck = [];
   return Object.fromEntries(shuffle(fresh, rnd).map((w) => {
     const ok = (k) => !fits[k] || fits[k](w); if (!deck.some(ok)) deck = [...deck, ...shuffle(Object.keys(WAYS), rnd)];
     return [w.id, deck.splice(deck.findIndex(ok), 1)[0]];
   }));
 }
+// Từ nhiều nghĩa: hỏi lần lượt từng nghĩa, tối đa PERLESSON nghĩa một bài; các nghĩa còn lại được hỏi khi ôn
+export const PERLESSON = 4;
 // ways: một cách cho cả bài, hoặc { id: cách } cho từng từ
 export function lesson(fresh, items, rnd = Math.random, ways = 'steps', hard = 'mid') {
   const pool = [...fresh, ...items], out = [], wayOf = (w) => typeof ways === 'string' ? ways : ways[w.id];
-  const make = (k, w, o = {}) => { // trả về null khi từ không hợp dạng câu này
-    if (k === 'flash' || k === 'turn') return { k: 'flash', id: w.id, dir: k === 'turn' ? 've' : 'ev' };
-    if (k === 'spell' || k === 'cloze') return CAN[k](w) ? ask(k, w, rnd) : null;
-    if (k === 'type' || k === 'listen' || k === 'intro') return { k, id: w.id };
-    const options = choices(w, pool, rnd); if (options.length < 2) return null;
-    if (k === 'guess') { const c = shuffle(w.x.map((x) => blank(x[0], w.w)).filter(Boolean), rnd)[0]; return c ? { k, id: w.id, c, options, ...o } : null; }
-    if (k === 'picture' && w.pic || k === 'hear') return { k, id: w.id, options, ...o };
-    return { k: 'pick', id: w.id, dir: k === 'pick' ? 'ev' : 've', options };
+  const make = (k, w, o = {}, i = 0) => { // trả về null khi từ không hợp dạng câu này
+    if (k === 'flash' || k === 'turn') return { k: 'flash', id: w.id, dir: k === 'turn' ? 've' : 'ev', ...(i && k === 'turn' ? { i } : {}) };
+    if (k === 'spell' || k === 'cloze') return CAN[k](w) ? ask(k, w, rnd, i) : null;
+    if (k === 'type') return ask(k, w, rnd, i);
+    if ( k === 'listen' || k === 'intro') return { k, id: w.id };
+    if (k === 'guess') { // chỉ dùng câu đã biết rõ thuộc nghĩa nào
+      const c = some(w.x.flatMap((x) => { const b = blank(x[0], w.w), at = senseOf(w, x[2]); return b && at >= 0 && w.s[at].v ? [[b, at]] : []; }), rnd); if (!c) return null;
+      const options = choices(w, pool, rnd, c[1]); return options.length < 2 ? null : { k, id: w.id, c: c[0], options, ...(c[1] ? { i: c[1] } : {}), ...o };
+    }
+    const pic = k === 'picture' && (picOf(w, i) ? i : senses(w).find((n) => picOf(w, n)) ?? -1); if (pic > 0) i = pic;
+    const options = choices(w, pool, rnd, i), at = i ? { i } : {}; if (options.length < 2) return null;
+    if (k === 'picture' && pic >= 0 && picOf(w, pic) || k === 'hear') return { k, id: w.id, options, ...at, ...o };
+    return { k: 'pick', id: w.id, dir: k === 'pick' ? 'ev' : 've', options, ...at };
   };
-  const add = (k, w, o) => { const q = make(k, w, o); if (q) out.push(q); return !!q; };
+  const add = (k, w, o, i) => { const q = make(k, w, o, i); if (q) out.push(q); return !!q; };
   for (let i = 0; i < fresh.length; i += 2) {
     const two = fresh.slice(i, i + 2);
     for (const w of two) { const way = wayOf(w); if (way === 'cards') { add('flash', w); continue; } if (way === 'context') add('guess', w, { free: true }); if (way === 'sound') add('hear', w, { free: true }); add('intro', w); }
-    for (const w of two) if (wayOf(w) !== 'cards') add('pick', w);
+    for (let n = 0; n < PERLESSON; n++) for (const w of two) { const i = senses(w)[n]; if (i !== undefined && (wayOf(w) !== 'cards' || senses(w).length > 1)) add('pick', w, {}, i); }
   }
-  for (let r = 0; r < 4; r++) for (const w of shuffle(fresh, rnd)) { const ks = WAYS[wayOf(w)][hard], k = ks[r]; if (k && !add(k, w) && k === 'cloze' && !ks.includes('type')) add('type', w); }
+  for (let r = 0; r < 4; r++) for (const w of shuffle(fresh, rnd)) { const ks = WAYS[wayOf(w)][hard], k = ks[r], all = senses(w).slice(0, PERLESSON), i = all[r % all.length]; if (!k) continue;
+    if (k === 'picture') { const has = all.filter((n) => picOf(w, n)); for (const n of has.length ? has : [i]) add(k, w, {}, n); continue; }
+    if (!add(k, w, {}, i) && k === 'cloze' && !ks.includes('type')) add('type', w, {}, i); }
   return out;
 }
 /* Kiểm tra họ từ. Mỗi hàng: từ gốc trong sổ và các từ cùng họ đã tra từ điển */
@@ -253,8 +279,9 @@ export function reviewAsk(way, level, it, dir, items, rnd = Math.random) {
   const c = it.srs[dir]; if (!c || way === 'card') return null;
   const can = (k) => (CAN[k] ?? (() => true))(it);
   let k = way === 'mix' ? shuffle(MIX[MIX[level] ? level : strength(c)].filter(can), rnd)[0] : way; if (k === 'card') return null; if (!can(k)) k = 'type';
-  if (k !== 'pick' && k !== 'hear') return ask(k, it, rnd);
-  const options = choices(it, items, rnd); return options.length < 2 ? ask('type', it, rnd) : { k, id: it.id, dir, options };
+  const all = senses(it), i = all[it.log.length % all.length]; // mỗi lần ôn hỏi một nghĩa, lần lượt hết các nghĩa
+  if (k !== 'pick' && k !== 'hear') return ask(k, it, rnd, i);
+  const options = choices(it, items, rnd, i); return options.length < 2 ? ask('type', it, rnd, i) : { k, id: it.id, dir, options, ...(i ? { i } : {}) };
 }
 export const fresh = (items) => items.filter((i) => !i.srs.ev && !i.srs.ve && meaning(i)).sort((a, b) => a.at - b.at);
 export const lessonGrade = (misses) => misses ? misses > 1 ? 1 : 2 : 3;
@@ -262,6 +289,7 @@ export const lessonGrade = (misses) => misses ? misses > 1 ? 1 : 2 : 3;
 const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
 const num = (x) => Number.isFinite(x) ? x : 0;
 const cleanPic = (p) => typeof p === 'string' && (/^[mo]-[\w-]{1,80}$/.test(p) || (p.length <= 2000 && /^https:\/\/[^\s"'<>]+$/.test(p)) || (p.length < 90000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p))) ? p : '';
+const cleanBy = (pic, by) => pic && Array.isArray(by) && /^https:\/\/[^\s"'<>]+$/.test(by[2]) ? [str(by[0], 100), str(by[1], 40), str(by[2], 500)] : null;
 export function cleanItem(r) {
   if (!r || typeof r !== 'object' || !str(r.w, 80).trim()) return null;
   const pairs = (a, x, y, n) => (Array.isArray(a) ? a : []).filter(Array.isArray).map((p) => [str(p[0], x), str(p[1], y)]).filter((p) => p[0]).slice(0, n);
@@ -269,10 +297,17 @@ export function cleanItem(r) {
     ? { due: c.due, stability: c.stability, difficulty: c.difficulty, elapsed_days: num(c.elapsed_days), scheduled_days: num(c.scheduled_days), learning_steps: num(c.learning_steps), reps: num(c.reps), lapses: num(c.lapses), state: c.state, last_review: Number.isFinite(c.last_review) ? c.last_review : null } : undefined;
   const srs = {}, intro = {};
   for (const d of DIRS) { const c = card(r.srs?.[d]); if (c) srs[d] = c; if (Number.isFinite(r.intro?.[d])) intro[d] = r.intro[d]; }
+  const s = (Array.isArray(r.s) ? r.s : []).map((s) => ({ p: str(s?.p, 30), v: str(s?.v, 400), d: str(s?.d, 800), g: str(s?.g, 80), i: str(s?.i, 120), k: str(s?.k, 16), pic: cleanPic(s?.pic), by: cleanBy(cleanPic(s?.pic), s?.by) })).filter((s) => s.v || s.d).slice(0, 12);
+  const keys = new Set(); let pic = cleanPic(r.pic), by = cleanBy(pic, r.by);
+  s.forEach((y, i) => {
+    let k = /^[a-z0-9]+$/.test(y.k) ? y.k : keyOf(y); while (keys.has(k)) k = k.slice(0, 13) + i; keys.add(y.k = k);
+    if (!i && !pic && y.pic) ({ pic, by } = y); if (!i || !y.pic) { delete y.pic; delete y.by; }
+  });
+  const link = new Map((Array.isArray(r.x) ? r.x : []).filter((e) => Array.isArray(e) && keys.has(e[2])).map((e) => [str(e[0], 400), e[2]]));
   return {
     id: idOf(r.w), w: str(r.w, 80).trim(), us: str(r.us, 120), uk: str(r.uk, 120), au: str(r.au, 400), ak: str(r.ak, 400), l: str(r.l, 4),
-    s: (Array.isArray(r.s) ? r.s : []).map((s) => ({ p: str(s?.p, 30), v: str(s?.v, 400), d: str(s?.d, 800), g: str(s?.g, 80), i: str(s?.i, 120) })).filter((s) => s.v || s.d).slice(0, 12),
-    x: pairs(r.x, 400, 400, 12), f: pairs(r.f, 60, 30, 20), note: str(r.note, 1000), pic: cleanPic(r.pic), by: cleanPic(r.pic) && Array.isArray(r.by) && /^https:\/\/[^\s"'<>]+$/.test(r.by[2]) ? [str(r.by[0], 100), str(r.by[1], 40), str(r.by[2], 500)] : null,
+    s,
+    x: pairs(r.x, 400, 400, 12).map((e) => link.has(e[0]) ? [...e, link.get(e[0])] : e), f: pairs(r.f, 60, 30, 20), note: str(r.note, 1000), pic, by,
     at: num(r.at), up: num(r.up), flag: !!r.flag, srs, intro,
     log: (Array.isArray(r.log) ? r.log : []).filter((l) => Array.isArray(l) && Number.isFinite(l[0]) && DIRS.includes(l[1]) && [1, 2, 3, 4].includes(l[2])).map((l) => l.slice(0, 3)).slice(-60),
   };

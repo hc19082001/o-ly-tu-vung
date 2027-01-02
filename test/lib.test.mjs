@@ -135,3 +135,20 @@ test('bài học họ từ', () => {
   assert.equal(L.famLesson([{ ...row, fam: Array.from({ length: 10 }, (_, i) => m('w' + i, 'noun', 'nghĩa ' + i, i)) }]).length, 1 + L.FAMMAX);
   const a = (...x) => L.affix(...x).map((y) => y[0]); assert.deepEqual(a('decide', 'decision', 'noun'), ['-sion']); assert.deepEqual(a('happy', 'unhappiness', 'noun'), ['un-', '-ness']); assert.deepEqual(a('read', 'ready', 'adjective'), []); assert.deepEqual(a('friend', 'friendly', 'adjective'), []); assert.deepEqual(a('use', 'reuse', 'verb'), ['re-']); assert.deepEqual(a('act', 'react', 'verb'), ['re-']); assert.deepEqual(a('nation', 'national', 'adjective'), ['-al']);
 });
+test('từ nhiều nghĩa', () => {
+  const bank = L.cleanItem({ w: 'bank', s: [{ p: 'noun', v: 'ngân hàng' }, { p: 'noun', v: 'bờ sông', pic: 'm-river', by: ['a', 'b', 'https://x.y/z'] }, { p: 'verb', v: 'gửi tiền', k: 'abc' }], pic: 'm-bank', at: 1, up: 1 });
+  assert.equal(new Set(bank.s.map((s) => s.k)).size, 3); assert.equal(bank.s[2].k, 'abc'); assert.deepEqual([0, 1, 2].map((i) => L.picOf(bank, i)), ['m-bank', 'm-river', '']); assert.deepEqual(L.cleanItem(JSON.parse(JSON.stringify(bank))), bank);
+  const dup = L.cleanItem({ w: 'a', s: [{ v: 'x' }, { v: 'x' }, { v: 'x' }] }); assert.equal(new Set(dup.s.map((s) => s.k)).size, 3);
+  const it = L.cleanItem({ ...bank, x: [['I went to the bank.', 'Tôi ra ngân hàng.', bank.s[0].k], ['We sat on the bank.', 'Chúng tôi ngồi bên bờ.', bank.s[1].k], ['The bank is big.', 'Nó to.', 'zz9']] });
+  assert.deepEqual(it.x.map((e) => e.length), [3, 3, 2]);
+  const more = ['apple', 'house', 'tree', 'stone', 'shore'].map((w, i) => word(w, w === 'shore' ? 'bờ sông; bờ biển' : 'nghĩa ' + i));
+  for (let n = 0; n < 40; n++) {
+    const q = L.lesson([it], more, Math.random, 'context', 'hard'), g = q.find((x) => x.k === 'guess'); assert.equal(it.s[g.i ?? 0].v, g.c[0].startsWith('We') ? 'bờ sông' : 'ngân hàng');
+    assert.deepEqual(q.filter((x) => x.k === 'pick').map((x) => x.i ?? 0), [0, 1, 2]); for (const x of q) if (x.options) assert.ok(!x.options.includes('shore'));
+    const c = q.find((x) => x.k === 'cloze'); if (c.c[4]) assert.equal(it.s[c.i ?? 0].k, c.c[4]);
+    assert.deepEqual(L.lesson([it], more, Math.random, 'picture', 'easy').filter((x) => x.k === 'picture').map((x) => x.i ?? 0), [0, 1]);
+  }
+  const now = Date.now(); let r = it; const got = []; for (let n = 0; n < 6; n++) { r = L.rate(r, 'ev', 3, now + n * 50 * L.DAY); got.push(L.reviewAsk('type', 'easy', r, 'ev', more).i ?? 0); } assert.deepEqual(got, [1, 2, 0, 1, 2, 0]);
+  const old = L.cleanItem({ ...bank, x: [['We sat on the bank.', 'Bờ.']] }); assert.ok(!L.lesson([old], more, Math.random, 'context', 'easy').some((x) => x.k === 'guess'));
+  assert.equal(L.relink(old, { s: [{ p: 'noun', v: 'bờ sông', x: [['We sat on the bank.', 'Bờ.']] }] }).x[0][2], bank.s[1].k);
+});

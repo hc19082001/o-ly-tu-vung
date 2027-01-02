@@ -54,11 +54,23 @@ const ipaHtml = (r) => { const a = r.us, b = r.uk; return a && b && a !== b ? `<
 /* ---------- Hình minh họa ---------- */
 // Không ghi nguồn cạnh hình vì từ khóa tìm ảnh làm lộ đáp án; nguồn nằm ở phần sửa thẻ
 const picHtml = (ref) => ref ? `<button type="button" class="zoom" data-act="zoom" aria-label="Phóng to hình minh họa"><img class="pic" data-pic="${esc(ref)}" alt="Hình minh họa"></button>` : '';
-const drawBy = () => { const el = $('#pic-by', picker.el), by = picker.get() && picker.by(); el.innerHTML = by ? `Nguồn hình đang chọn: <a href="${esc(by[2])}" target="_blank" rel="noopener">${esc(by[0])}, ${esc(by[1])}</a>` : ''; };
+// Nghĩa, hình, câu ví dụ của một thẻ. Từ nhiều nghĩa: mỗi nghĩa đi cùng hình và câu của nó
+function facts(it, nx = 3) {
+  const many = it.s.length > 1 && (it.s.some((_, i) => i && L.picOf(it, i)) || it.x.some((e) => e[2]));
+  if (!many) return `<div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic)}</div>${exHtml(it.x.slice(0, nx))}`;
+  return it.s.map((y, i) => `<div class="withpic multi"><div class="col" style="gap:8px">${sensesHtml([y])}${exHtml(it.x.filter((e) => e[2] === y.k).slice(0, 1))}</div>${picHtml(L.picOf(it, i))}</div>`).join('') + exHtml(it.x.filter((e) => !e[2]).slice(0, 2));
+}
+// Chọn đang gắn hình cho nghĩa nào. Thông tin hình: o.pics[mã nghĩa] = { pic, by }
+function drawTargets() {
+  const k = picker, all = k.targets(), box = $('#pic-t', k.el); if (!all.some((x) => x.k === k.t)) k.t = all[0]?.k;
+  box.innerHTML = all.length > 1 ? `<span class="soft small">Chọn nghĩa rồi chọn hình cho nghĩa đó:</span><div class="chips" role="group" aria-label="Hình cho nghĩa">${all.map((x, i) => `<button type="button" data-act="pictarget" data-v="${esc(x.k)}" class="${x.k === k.t ? 'on' : ''}" aria-pressed="${x.k === k.t}">${i + 1}. ${esc((x.s.v || x.s.d || 'nghĩa mới').slice(0, 40))}${k.pics[x.k]?.pic ? ' ✓' : ''}</button>`).join('')}</div>` : '';
+}
+const drawBy = () => { drawTargets();  const el = $('#pic-by', picker.el), by = picker.get() && picker.by(); el.innerHTML = by ? `Nguồn hình đang chọn: <a href="${esc(by[2])}" target="_blank" rel="noopener">${esc(by[0])}, ${esc(by[1])}</a>` : ''; };
 let picker = null; // {el, ctx(), get(), set(ref), q, n}
 function mountPicker(el, o) {
-  picker = { el, q: '', n: 0, ...o };
-  el.innerHTML = `<b>Hình minh họa</b><p class="soft small">Bấm vào một hình để gắn vào thẻ, bấm lại để bỏ.</p><div class="pics" role="group" aria-label="Hình gợi ý"></div><div class="row"><button type="button" data-act="morepic" hidden>Xem thêm hình</button></div>
+  const k = picker = { el, q: '', n: 0, ...o, get: () => k.pics[k.t]?.pic ?? '', by: () => k.pics[k.t]?.by, set: (pic, by = null, t = k.t) => { k.pics[t] = { pic, by }; },
+    ctx: () => { const a = k.targets(), x = a.find((y) => y.k === k.t) ?? a[0]; return { word: k.word(), senses: x ? [x.s] : [], family: k.family(), later: a.indexOf(x) > 0 }; } };
+  el.innerHTML = `<b>Hình minh họa</b><p class="soft small">Bấm vào một hình để gắn vào thẻ, bấm lại để bỏ.</p><div id="pic-t" class="col" style="gap:8px"></div><div class="pics" role="group" aria-label="Hình gợi ý"></div><div class="row"><button type="button" data-act="morepic" hidden>Xem thêm hình</button></div>
     <div class="row"><input class="grow" style="width:auto" id="pic-q" placeholder="Tìm bằng tiếng Anh hoặc dán link ảnh" aria-label="Tìm hình bằng tiếng Anh hoặc dán link ảnh" autocomplete="off" autocapitalize="off" lang="en"><button type="button" data-act="ownpic">Dùng ảnh của bạn</button><input type="file" id="pic-file" accept="image/*" hidden></div><p id="pic-msg" role="status"></p><p class="soft small" id="pic-by"></p>
     <div class="row" id="hints"></div>${self.claude ? '' : '<b>Ảnh trên mạng</b><div class="chips" role="group" aria-label="Kiểu ảnh">' + Object.entries(W.STYLES).map(([k, v]) => `<button type="button" data-act="picstyle" data-v="${k}" class="${k === 'all' ? 'on' : ''}" aria-pressed="${k === 'all'}">${v}</button>`).join('') + '</div><div class="pics photos" role="group" aria-label="Ảnh chụp"></div><div class="row"><button type="button" data-act="morephoto" hidden>Xem thêm ảnh</button></div>'}
     <p class="soft small">${self.claude ? 'Cần ảnh chụp thật' : 'Chưa ưng ý'}: <a id="pic-web" target="_blank" rel="noopener">tìm trên Google Hình ảnh</a>, sao chép ảnh${self.claude ? '' : ' hoặc link ảnh'} rồi dán vào trang này.</p>`;
@@ -66,9 +78,9 @@ function mountPicker(el, o) {
 }
 async function loadPhotos(page = 0) {
   const k = picker, box = k && $('.photos', k.el); if (!box) return;
-  const q = k.q || k.ctx().word, more = $('[data-act=morephoto]', k.el), key = [q, page, k.style].join('|'); if (!q) return;
+  const c = k.ctx(), hs = k.q || !c.word ? [] : P.hints(c.word, c.senses), q = k.q || (c.later && c.word ? [c.word, ...hs.slice(0, 2)].join(' ') : c.word), more = $('[data-act=morephoto]', k.el), key = [q, page, k.style, k.t].join('|'); if (!q) return; // từ nghĩa thứ hai trở đi phải kèm từ khóa của nghĩa, nếu không chỉ ra ảnh nghĩa chính
   k.pk = key; k.page = page; more.hidden = true; if (!page) { box.innerHTML = '<p class="soft">Đang tìm ảnh…</p>'; k.photos = []; }
-  const c = k.ctx(), sense = (c.senses ?? [])[0]; let r; try { r = await W.search(q, page, k.q || !c.word ? [] : P.hints(c.word, c.senses ?? []), !sense || sense.p === 'noun', k.style); } catch (e) { if (picker === k && k.pk === key) { if (!page) box.textContent = ''; box.insertAdjacentHTML('beforeend', `<p class="red">${k.photos.length ? 'Chưa tải thêm được ảnh.' : navigator.onLine === false ? 'Bạn đang mất mạng nên chưa tìm được ảnh chụp.' : 'Kho ảnh đang bận hoặc tạm giới hạn lượt tìm. Chờ khoảng một phút.'} <button type="button" class="link" data-act="rephoto">Thử lại</button></p>`); } return; }
+  const sense = c.senses[0]; let r; try { r = await W.search(q, page, c.later ? [] : hs, !sense || sense.p === 'noun', k.style); } catch (e) { if (picker === k && k.pk === key) { if (!page) box.textContent = ''; box.insertAdjacentHTML('beforeend', `<p class="red">${k.photos.length ? 'Chưa tải thêm được ảnh.' : navigator.onLine === false ? 'Bạn đang mất mạng nên chưa tìm được ảnh chụp.' : 'Kho ảnh đang bận hoặc tạm giới hạn lượt tìm. Chờ khoảng một phút.'} <button type="button" class="link" data-act="rephoto">Thử lại</button></p>`); } return; }
   if (picker !== k || k.pk !== key) return;
   if (!page) box.textContent = '';
   const at = k.photos.length; k.photos.push(...r);
@@ -84,7 +96,7 @@ async function loadPics() {
   const k = picker, n = ++k.n, box = $('.pics', k.el), ctx = k.ctx();
   $('#pic-web', k.el).href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(k.q || ctx.word);
   const base = ctx.word; hintChips(k, n, ctx);
-  if (k.lastq !== (k.q || base)) { k.lastq = k.q || base; loadPhotos(); }
+  const lq = (k.q || base) + '|' + k.t; if (k.lastq !== lq) { k.lastq = lq; loadPhotos(); }
   const qk = k.q || base; if (k.wideq !== qk) k.wide = false; const max = k.wide ? 48 : k.q ? 12 : 8;
   let r; try { r = k.q ? await P.find(k.q, max) : ctx.word ? await P.suggest(ctx, max) : []; } catch { if (picker === k && k.n === n) box.innerHTML = '<p class="red">Không tải được kho hình. Kiểm tra mạng rồi thử lại.</p>'; return; }
   if (picker !== k || k.n !== n) return;
@@ -94,18 +106,18 @@ async function loadPics() {
   P.fill(box);
 }
 async function linkPic(u) {
-  const k = picker, msg = $('#pic-msg', k.el), inp = $('#pic-q', k.el), typed = inp.value; k.n++;
+  const k = picker, t = k.t, msg = $('#pic-msg', k.el), inp = $('#pic-q', k.el), typed = inp.value; k.n++;
   if (self.claude && !u.startsWith('data:')) { msg.textContent = 'Trang này không tải được ảnh từ link. Hãy sao chép chính bức ảnh (chuột phải, Sao chép hình ảnh) rồi dán vào đây.'; return; }
   msg.textContent = 'Đang tải ảnh từ link…';
   try {
     const d = await P.fromLink(u); if (picker !== k || inp.value !== typed) return;
-    k.set(d, null); k.q = inp.value = ''; await loadPics(); if (picker !== k) return;
+    k.set(d, null, t); k.q = inp.value = ''; await loadPics(); if (picker !== k) return;
     msg.textContent = d.startsWith('https:') ? 'Đã gắn ảnh vào thẻ. Trang gốc không cho lưu bản sao, nên ảnh chỉ hiện khi có mạng và link còn hoạt động.' : 'Đã gắn ảnh vào thẻ.';
   } catch { if (picker === k && inp.value === typed) msg.textContent = 'Không mở được ảnh từ link này. Có thể đây là link trang web, không phải link ảnh. Hãy sao chép chính bức ảnh rồi dán vào đây.'; }
 }
 async function ownPic(file) {
-  const k = picker; if (!k || !file) return;
-  try { const d = await P.shrink(file); if (picker !== k) return; k.set(d, null); loadPics(); toast('Đã gắn ảnh của bạn.'); } catch { toast('Không đọc được ảnh này. Hãy dùng ảnh JPG hoặc PNG.'); }
+  const k = picker, t = k?.t; if (!k || !file) return;
+  try { const d = await P.shrink(file); if (picker !== k) return; k.set(d, null, t); loadPics(); toast('Đã gắn ảnh của bạn.'); } catch { toast('Không đọc được ảnh này. Hãy dùng ảnh JPG hoặc PNG.'); }
 }
 
 /* ---------- Ôn tập ---------- */
@@ -169,13 +181,13 @@ function studyView() {
   if (!study.shown && study.q) body = askView(study, study.q, it);
   else if (!study.shown) body = ve
     ? `<div class="col">${it.s.map((s) => `<div class="sense"><div class="row"><span class="v">${esc(s.v || L.mask(s.d, it.w))}</span>${s.p ? `<span class="tag">${esc(pos(s.p))}</span>` : ''}</div>${s.v && s.d ? `<span class="d" lang="en">${esc(L.mask(s.d, it.w))}</span>` : ''}</div>`).join('')}</div>
-      ${picHtml(it.pic)}<form class="foot col" data-form="answer"><label for="typed">Gõ từ tiếng Anh</label><input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en"><button class="main">Kiểm tra</button></form>`
+      ${it.s.some((_, i) => i && L.picOf(it, i)) ? `<div class="picrow">${it.s.map((_, i) => picHtml(L.picOf(it, i))).join('')}</div>` : picHtml(it.pic)}<form class="foot col" data-form="answer"><label for="typed">Gõ từ tiếng Anh</label><input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en"><button class="main">Kiểm tra</button></form>`
     : `<div class="col" style="margin:auto 0"><div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div></div><div class="foot"><button class="main" style="width:100%" data-act="show">Xem nghĩa</button></div>`;
   else {
     const p = L.preview(it, cur.dir, Date.now(), S.settings), hint = !study.verdict || study.verdict === 'right' ? 3 : study.verdict === 'near' && !ve ? 2 : 1, did = { pick: 'chọn', hear: 'chọn', spell: 'xếp' }[study.q?.k] ?? 'gõ';
     const say1 = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${esc(study.typed.trim())}”`, wrong: `Chưa đúng, bạn ${did} “${esc(study.typed.trim())}”`, blank: 'Đáp án' }[study.verdict];
     body = `${say1 ? `<p class="verdict ${study.verdict === 'right' ? '' : 'red'}">${say1}</p>` : ''}<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>
-      <div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic)}</div>${exHtml(it.x.slice(0, 3))}${it.note ? `<p>${esc(it.note)}</p>` : ''}${famStudy(it.f)}
+      ${facts(it)}${it.note ? `<p>${esc(it.note)}</p>` : ''}${famStudy(it.f)}
       <div class="foot rates">${['Quên', 'Khó', 'Được', 'Dễ'].map((t, i) => `<button class="r${i + 1} ${hint === i + 1 ? 'hint' : ''}" data-act="grade" data-g="${i + 1}">${t}<small>${p[i]}</small></button>`).join('')}</div>`;
   }
   return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${kind}, ${study.q ? { ...Object.fromEntries(Object.entries(REVIEW).map(([k, v]) => [k, v[0].toLowerCase()])), hear: 'nghe và chọn' }[study.q.k] : ve ? 'Việt → Anh' : 'Anh → Việt'}</span><span class="soft" style="margin-left:auto">Còn ${left} thẻ</span></div><div class="prog"><i style="width:${100 * study.done / (study.done + left)}%"></i></div>
@@ -208,9 +220,10 @@ async function look(q) {
   if (add !== mine) return;
   add.busy = false; draftRec = add.rec; if (route() === 'them-tu') render(); window.scrollTo({ top: 0 });
 }
-const fromRec = (r, idx, pic = add.pic, by = add.by) => {
-  const s = idx.map((i) => r.s[i]), x = [...s.flatMap((y) => y.x ?? []), ...(r.x ?? [])].filter((e, i, a) => a.findIndex((o) => o[0] === e[0]) === i).slice(0, 6);
-  return L.cleanItem({ ...r, s, x, srs: {}, intro: {}, note: '', pic, by, at: Date.now(), up: Date.now() });
+// pics: hình đã chọn theo số thứ tự nghĩa trong từ điển
+const fromRec = (r, idx, pics = add.pics ?? {}) => {
+  const s = idx.map((i, n) => ({ ...r.s[i], k: L.keyOf(r.s[i]), ...(n ? pics[i] : {}) })), x = [...s.flatMap((y) => (y.x ?? []).map((e) => [e[0], e[1], y.k])), ...(r.x ?? [])].filter((e, i, a) => a.findIndex((o) => o[0] === e[0]) === i).slice(0, Math.min(12, Math.max(6, s.length + 2)));
+  return L.cleanItem({ ...r, s, x, srs: {}, intro: {}, note: '', pic: pics[idx[0]]?.pic ?? '', by: pics[idx[0]]?.by ?? null, at: Date.now(), up: Date.now() });
 };
 const picked = () => [...main.querySelectorAll('[name=sense]:checked')].map((c) => +c.value);
 function addView() {
@@ -221,7 +234,7 @@ function addView() {
   else if (add.sug) out = `<section class="sheet col"><h2>Không tìm thấy “${esc(add.q)}”</h2>${add.sug.length ? `<p>Có phải bạn muốn tìm:</p><div class="chips">${add.sug.map((w) => `<button data-act="look" data-w="${esc(w)}" lang="en">${esc(w)}</button>`).join('')}</div>` : ''}<div><button data-act="manual">Tự điền thẻ cho từ này</button></div></section>`;
   else if (r) out = `<section class="sheet col">${add.from ? `<p class="soft">“${esc(add.from)}” là một dạng của từ:</p>` : ''}
     <div class="word" lang="en">${esc(r.w)}</div><div class="row">${sayBtn(r.w, '*')}${ipaHtml(r)}${r.l ? `<span class="tag">Trình độ ${esc(r.l)}</span>` : ''}</div>
-    ${have ? `<p><b>Từ này đã có trong sổ.</b></p><div><button class="main" data-act="edit" data-id="${esc(have.id)}">Mở thẻ</button></div>` : '<p>Chọn nghĩa bạn muốn học, nên chọn một hoặc hai nghĩa.</p>'}
+    ${have ? `<p><b>Từ này đã có trong sổ.</b></p><div><button class="main" data-act="edit" data-id="${esc(have.id)}">Mở thẻ</button></div>` : '<p>Chọn nghĩa bạn muốn học, nên chọn một đến ba nghĩa. Mỗi nghĩa có thể gắn một hình riêng ở phần bên dưới.</p>'}
     <div class="col" style="gap:10px">${r.s.map((s, i) => `<label class="pick">${have ? '' : `<input type="checkbox" name="sense" value="${i}" ${i ? '' : 'checked'}>`}<span>${sensesHtml([s])}${exHtml((s.x ?? []).slice(0, 2))}</span></label>`).join('')}</div>
     ${have ? '' : '<div class="col" id="pics" style="gap:8px"></div>'}
     ${r.x?.length ? `<div class="col" style="gap:8px"><b>Câu ví dụ khác</b>${exHtml(r.x)}</div>` : ''}${famHtml(r.f ?? [])}
@@ -237,8 +250,9 @@ function store(it) {
 
 /* ---------- Sửa thẻ ---------- */
 let draft = null; // {it, isNew}
-const rowS = (s = {}) => `<div class="edit" data-row="s" data-g="${esc(s.g ?? '')}" data-i="${esc(s.i ?? '')}"><select aria-label="Từ loại">${[...new Set(['', ...Object.keys(POS), s.p ?? ''])].map((p) => `<option value="${esc(p)}" ${p === (s.p ?? '') ? 'selected' : ''}>${esc(pos(p) || 'Từ loại')}</option>`).join('')}</select><input class="v2" aria-label="Nghĩa tiếng Việt" placeholder="Nghĩa tiếng Việt" value="${esc(s.v ?? '')}"><button data-act="delrow">Xóa</button><textarea rows="2" aria-label="Nghĩa tiếng Anh" placeholder="Nghĩa tiếng Anh" lang="en">${esc(s.d ?? '')}</textarea></div>`;
-const rowX = (x = ['', '']) => `<div class="edit two2" data-row="x"><textarea style="grid-column:auto" rows="2" aria-label="Câu tiếng Anh" placeholder="Câu tiếng Anh" lang="en">${esc(x[0])}</textarea><textarea style="grid-column:auto" rows="2" aria-label="Bản dịch" placeholder="Bản dịch">${esc(x[1])}</textarea><button data-act="delrow">Xóa</button></div>`;
+const newKey = () => 'n' + Math.random().toString(36).slice(2, 10);
+const rowS = (s = {}) => `<div class="edit" data-row="s" data-k="${esc(s.k || newKey())}" data-g="${esc(s.g ?? '')}" data-i="${esc(s.i ?? '')}"><select aria-label="Từ loại">${[...new Set(['', ...Object.keys(POS), s.p ?? ''])].map((p) => `<option value="${esc(p)}" ${p === (s.p ?? '') ? 'selected' : ''}>${esc(pos(p) || 'Từ loại')}</option>`).join('')}</select><input class="v2" aria-label="Nghĩa tiếng Việt" placeholder="Nghĩa tiếng Việt" value="${esc(s.v ?? '')}"><button data-act="delrow">Xóa</button><textarea rows="2" aria-label="Nghĩa tiếng Anh" placeholder="Nghĩa tiếng Anh" lang="en">${esc(s.d ?? '')}</textarea></div>`;
+const rowX = (x = ['', '']) => `<div class="edit two2" data-row="x" data-k="${esc(x[2] ?? '')}"><textarea style="grid-column:auto" rows="2" aria-label="Câu tiếng Anh" placeholder="Câu tiếng Anh" lang="en">${esc(x[0])}</textarea><textarea style="grid-column:auto" rows="2" aria-label="Bản dịch" placeholder="Bản dịch">${esc(x[1])}</textarea><button data-act="delrow">Xóa</button></div>`;
 function openEdit(it, isNew) {
   draft = { it, isNew };
   dlg.innerHTML = `<form class="col" data-form="edit"><h2>${isNew ? 'Thẻ mới' : 'Sửa thẻ'}</h2>
@@ -252,12 +266,12 @@ function openEdit(it, isNew) {
     <div class="row"><button class="main">Lưu thẻ</button><button type="button" data-act="close">Đóng</button>${isNew ? '' : '<button type="button" class="danger" style="margin-left:auto" data-act="delete">Xóa từ</button>'}</div></form>`;
   dlg.querySelectorAll('[data-act=delrow]').forEach((b) => { b.type = 'button'; });
   if (!dlg.open) dlg.showModal();
-  let pic = it.pic, by = it.by; draft.pic = () => ({ pic, by });
-  mountPicker($('#e-pics'), { get: () => pic, by: () => by, set: (r, b = null) => { pic = r; by = b; }, ctx: () => ({ word: $('#e-w').value.trim(), senses: readS(), family: readF() }) });
+  draft.pics = Object.fromEntries(it.s.map((s, i) => [s.k, i ? { pic: s.pic ?? '', by: s.by ?? null } : { pic: it.pic, by: it.by }]));
+  mountPicker($('#e-pics'), { pics: draft.pics, word: () => $('#e-w').value.trim(), family: readF, targets: () => { const a = readS(); return (a.length ? a : [{ k: $('[data-row=s]', dlg)?.dataset.k ?? 'x', v: '', d: '' }]).map((s) => ({ k: s.k, s })); } });
   loadTips();
 }
-const readS = () => [...dlg.querySelectorAll('[data-row=s]')].map((r) => ({ p: $('select', r).value, v: $('input', r).value.trim(), d: $('textarea', r).value.trim(), g: r.dataset.g, i: r.dataset.i })).filter((x) => x.v || x.d);
-const readX = () => [...dlg.querySelectorAll('[data-row=x]')].map((r) => [...r.querySelectorAll('textarea')].map((t) => t.value.trim())).filter((e) => e[0]);
+const readS = () => [...dlg.querySelectorAll('[data-row=s]')].map((r) => ({ p: $('select', r).value, v: $('input', r).value.trim(), d: $('textarea', r).value.trim(), g: r.dataset.g, i: r.dataset.i, k: r.dataset.k })).filter((x) => x.v || x.d);
+const readX = () => [...dlg.querySelectorAll('[data-row=x]')].map((r) => [...[...r.querySelectorAll('textarea')].map((t) => t.value.trim()), r.dataset.k]).filter((e) => e[0]);
 const readF = () => $('#e-f').value.split(',').map((t) => t.trim()).filter(Boolean);
 // Gợi ý từ từ điển ngay trong lúc sửa: nghĩa, câu ví dụ, họ từ chưa có trên thẻ
 async function loadTips() {
@@ -274,7 +288,7 @@ function drawTips() {
   const box = (id, title, rows, n) => { if (rows.length) $('#' + id).innerHTML = `<p class="soft"><b>${title}</b></p>${(all?.[id] ? rows : rows.slice(0, n)).join('')}${!all?.[id] && rows.length > n ? `<div><button type="button" data-act="alltips" data-v="${id}">Xem thêm ${rows.length - n} gợi ý</button></div>` : ''}`; };
   const row = (act, i, html, name) => `<div class="tip"><div>${html}</div><button type="button" data-act="${act}" data-i="${i}" aria-label="Thêm ${esc(name)}">Thêm</button></div>`;
   box('t-s', 'Nghĩa khác trong từ điển', r.s.flatMap((y, i) => s.some((o) => o.p === y.p && (y.v ? same(o.v, y.v) : same(o.d, y.d ?? ''))) ? [] : [row('tips', i, sensesHtml([y]) + exHtml((y.x ?? []).slice(0, 1)), 'nghĩa ' + (y.v || y.d))]), 3);
-  draft.ex = [...r.s.flatMap((y) => y.x ?? []), ...(r.x ?? [])].filter((e, i, a) => a.findIndex((o) => o[0] === e[0]) === i);
+  draft.ex = [...r.s.flatMap((y) => { const k = s.find((o) => o.p === y.p && same(o.v, y.v))?.k ?? ''; return (y.x ?? []).map((e) => [e[0], e[1], k]); }), ...(r.x ?? [])].filter((e, i, a) => a.findIndex((o) => o[0] === e[0]) === i);
   box('t-x', 'Câu ví dụ khác trong từ điển', draft.ex.flatMap((e, i) => x.some((o) => same(o[0], e[0])) ? [] : [row('tipx', i, exHtml([e]), 'câu ' + e[0])]), 3);
   const fam = (r.f ?? []).filter(([w]) => !f.includes(w.toLowerCase()));
   $('#t-f').innerHTML = fam.length ? `<p class="soft"><b>Bấm để thêm vào họ từ</b></p><div class="chips">${fam.map(([w, p]) => `<button type="button" data-act="tipf" data-w="${esc(w)}" lang="en">${esc(w)} <small lang="vi">${esc(pos(p))}</small></button>`).join('')}</div>` : '';
@@ -289,7 +303,8 @@ function saveEdit() {
   if (!s.some((y) => y.v)) return err('Cần ít nhất một nghĩa tiếng Việt.');
   s.sort((a, b) => !a.v - !b.v);
   const f = readF().map((t) => [t, (it.f.find((o) => o[0] === t) ?? draft.rec?.f?.find((o) => o[0] === t))?.[1] ?? '']);
-  const out = L.cleanItem({ ...(isNew ? it : now), w, us: $('#e-us').value.trim(), uk: $('#e-uk').value.trim(), s, x, f, note: $('#e-n').value.trim(), ...draft.pic(), up: Date.now() });
+  const pics = draft.pics, top = pics[s[0].k] ?? pics.x;
+  const out = L.cleanItem({ ...(isNew ? it : now), w, us: $('#e-us').value.trim(), uk: $('#e-uk').value.trim(), s: s.map((y, i) => i ? { ...y, ...pics[y.k] } : y), x, f, note: $('#e-n').value.trim(), pic: top?.pic ?? '', by: top?.by ?? null, up: Date.now() });
   if (isNew && S.items.has(out.id)) return err('Từ này đã có trong sổ.');
   dlg.close(); if (isNew) return store(out);
   S.save({ ...out, id: it.id }); toast('Đã lưu thẻ.'); render();
@@ -302,7 +317,7 @@ const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g
 function rows() {
   const k = plain(find), by = { new: (a, b) => b.at - a.at, az: (a, b) => a.w.localeCompare(b.w), due: (a, b) => (a.srs.ev?.due ?? Infinity) - (b.srs.ev?.due ?? Infinity) || 0, hard: (a, b) => (b.srs.ev?.lapses ?? 0) + (b.srs.ve?.lapses ?? 0) - (a.srs.ev?.lapses ?? 0) - (a.srs.ve?.lapses ?? 0) };
   const r = list().filter((i) => !k || plain(i.w + ' ' + i.s.map((s) => s.v).join(' ')).includes(k)).sort(by[sort]);
-  return r.length ? `<ul class="list">${r.slice(0, shown).map((i) => `<li><button data-act="edit" data-id="${esc(i.id)}"><b lang="en">${esc(i.w)}</b><span class="m">${esc(L.meaning(i))}</span><span class="tag">${status(i)}</span></button></li>`).join('')}</ul>${r.length > shown ? '<p style="padding-top:14px"><button data-act="more">Xem thêm</button></p>' : ''}` : `<p class="soft" style="padding:20px 0">Không có từ nào khớp “${esc(find)}”.</p>`;
+  return r.length ? `<ul class="list">${r.slice(0, shown).map((i) => `<li><button data-act="edit" data-id="${esc(i.id)}"><b lang="en">${esc(i.w)}</b><span class="m">${esc(L.senses(i).slice(0, 3).map((n) => L.meaning(i, n)).join(' / '))}</span><span class="tag">${status(i)}</span></button></li>`).join('')}</ul>${r.length > shown ? '<p style="padding-top:14px"><button data-act="more">Xem thêm</button></p>' : ''}` : `<p class="soft" style="padding:20px 0">Không có từ nào khớp “${esc(find)}”.</p>`;
 }
 const bookView = () => `<div class="col"><h1 class="desk">Sổ từ</h1>${S.items.size ? `<section class="plain"><div class="row" style="margin-bottom:10px"><input class="grow" style="width:auto" id="find" type="search" value="${esc(find)}" placeholder="Tìm theo từ hoặc nghĩa" aria-label="Tìm trong sổ"><select id="sort" style="width:auto" aria-label="Sắp xếp">${[['new', 'Mới thêm'], ['az', 'A đến Z'], ['due', 'Sắp đến hạn'], ['hard', 'Hay quên']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div id="rows">${rows()}</div></section>` : '<section class="sheet hero"><h2>Sổ chưa có từ nào</h2><div><a class="btn main" href="#them-tu">Thêm từ đầu tiên</a></div></section>'}</div>`;
 
@@ -312,7 +327,8 @@ const flagWrong = (ids) => ids.forEach((id) => { const i = S.items.get(id); if (
 const sec = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' giây';
 function startMatch() {
   const p = L.weakest(list(), 6, Date.now()); if (p.length < 4) return;
-  game = { type: 'match', n: p.length, a: L.shuffle(p).map((i) => i.id), b: L.shuffle(p).map((i) => i.id), txt: Object.fromEntries(p.map((i) => [i.id, [i.w, L.meaning(i)]])), done: [], wrong: new Set(), sel: null, at: Date.now() };
+  const used = [], mean = (i) => { const v = L.shuffle(L.senses(i)).map((n) => L.meaning(i, n)).find((x) => !used.some((u) => L.overlap(u, x))) ?? L.meaning(i); used.push(v); return v; }; // từ nhiều nghĩa: mỗi lượt lấy một nghĩa
+  game = { type: 'match', n: p.length, a: L.shuffle(p).map((i) => i.id), b: L.shuffle(p).map((i) => i.id), txt: Object.fromEntries(p.map((i) => [i.id, [i.w, mean(i)]])), done: [], wrong: new Set(), sel: null, at: Date.now() };
   render(); clearInterval(tick); tick = setInterval(() => { const c = $('#clock'); if (c && !game?.end) c.textContent = sec(Date.now() - game.at); else clearInterval(tick); }, 100);
 }
 const LEVELS = { A1: 'mới bắt đầu', A2: 'cơ bản', B1: 'trung cấp', B2: 'trung cấp trên', C1: 'cao cấp', C2: 'thành thạo' };
@@ -360,13 +376,14 @@ function startDrill(mode, n = 10) {
   game = { type: 'drill', mode, n, qs, total: qs.length, k: 0, wrong: new Set() }; ready();
 }
 async function startLesson(words) {
-  const way = wayOf();
-  if (way === 'picture' && words.some((w) => !w.pic)) {
+  const way = wayOf(), old = (w) => w.s.length > 1 && w.x.length && !w.x.some((e) => e[2]);
+  if (words.some(old)) words = await Promise.all(words.map(async (w) => { if (!old(w)) return w; const r = (await D.lookup(w.w).catch(() => null))?.rec, n = r ? L.relink(w, r) : w; if (n !== w) S.save(n); return n; }));
+  if (way === 'picture' && words.some((w) => !L.hasPic(w))) {
     const g = game = { type: 'wait' }; render();
     words = await Promise.all(words.map(async (w) => {
-      if (w.pic) return w; let pic = '', by = null;
+      if (L.hasPic(w)) return w; let pic = '', by = null;
       try { if (self.claude) pic = (await P.suggest({ word: w.w, senses: w.s, family: w.f.map((f) => f[0]) }, 1))[0]?.id ?? ''; else { const r = await W.one(w.w, P.hints(w.w, w.s.slice(0, 1))); if (r) { pic = await P.shrink(r.blob); by = r.by; } } } catch { /* học không có hình */ }
-      const now = S.items.get(w.id); if (!pic || !now || now.pic) return now ?? w;
+      const now = S.items.get(w.id); if (!pic || !now || L.hasPic(now)) return now ?? w;
       const up = { ...now, pic, by, up: Date.now() }; S.save(up); return up;
     }));
     if (game !== g) return;
@@ -454,20 +471,23 @@ function hubView() {
     ${n < 4 ? '' : `<h2 class="desk">Game</h2><div class="games g3">${card('Nối từ với nghĩa', `Ghép ${Math.min(6, n)} cặp nhanh nhất có thể.`, '<button class="main" data-act="match">Chơi nối từ</button>', b ? `<p class="soft">Kỷ lục: ${sec(b)}</p>` : '')}${card('Trắc nghiệm', 'Mỗi câu 4 đáp án, hỏi xen kẽ hai chiều.', play('quiz', 'Chơi trắc nghiệm'))}${card('Nghe và gõ', 'Nghe phát âm rồi gõ lại từ.', play('listen', 'Chơi nghe và gõ'))}${nc ? card('Điền từ vào câu', 'Điền từ còn thiếu trong câu ví dụ.', play('cloze', 'Chơi điền từ')) : ''}${ns ? card('Xếp chữ cái', 'Xếp các chữ cái bị xáo trộn thành từ.', play('spell', 'Chơi xếp chữ')) : ''}</div><p class="desk"><span class="soft">Kiểm tra và game ưu tiên từ bạn sắp quên và hay sai. Lịch ôn không thay đổi, từ sai được đưa vào mục ôn lại.</span></p>`}</div>`;
 }
 const chip = (act, v, on, text, title = '') => `<button data-act="${act}" data-l="${v}" aria-pressed="${on}" class="${on ? 'on' : ''}" title="${esc(title)}">${text}</button>`;
+const NSENSE = { 1: '1 nghĩa', 2: '2 nghĩa', 3: '3 nghĩa', 6: 'Tối đa 6 nghĩa' }, nsense = () => NSENSE[S.settings.nsense] ? +S.settings.nsense : 2;
+const firstSenses = (r) => r.s.flatMap((s, i) => s.v ? [i] : []).slice(0, nsense());
 function chooseView() {
   const g = game, way = wayOf(), hard = hardOf(), nf = L.fresh(list()).length;
   return `<div class="col" style="max-width:820px;margin:auto"><h1 class="desk">Học từ mới</h1><section class="sheet col">
     <div class="col" style="gap:8px"><b>Cách học</b><div class="chips" role="group" aria-label="Cách học">${Object.entries(WAY).map(([k, v]) => chip('way', k, k === way, v[0])).join('')}</div><p class="soft">${WAY[way][1]}</p></div>
     <div class="col" style="gap:8px"><b>Độ khó</b><div class="chips" role="group" aria-label="Độ khó">${Object.entries(HARD).map(([k, v]) => chip('hard', k, k === hard, v[0])).join('')}</div><p class="soft">${HARD[hard][0]}: ${HARD[hard][1]}.</p></div>
     <div class="col" style="gap:8px"><b>Nguồn từ</b><div class="chips" role="group" aria-label="Nguồn từ">${nf || g.own ? chip('level', 'own', g.own, `Trong sổ (${nf})`) : ''}${Object.entries(LEVELS).map(([l, t]) => chip('level', l, l === g.level, l, t)).join('')}</div><p class="soft">${g.own ? 'Các từ đã lưu nhưng chưa học.' : `${g.level}: ${LEVELS[g.level]}. Bấm “Đã biết” để đổi từ khác.`}</p></div>
-    ${g.busy ? '<p>Đang chọn từ…</p>' : g.err ? '<p class="red">Không tải được từ điển. Kiểm tra mạng rồi chọn lại trình độ.</p>' : !g.cand.length ? '<p>Không còn từ mới ở đây. Hãy chọn nguồn khác.</p>' : `<ul class="list new">${g.cand.map((r, i) => `<li><div><b lang="en">${esc(r.w)}</b> <span class="tag">${esc(pos(r.s[0].p))}</span><br>${esc(L.meaning(r))}</div>${g.own ? '' : `<button data-act="known" data-i="${i}" aria-label="Đã biết từ ${esc(r.w)}">Đã biết</button>`}</li>`).join('')}</ul><div><button class="main" data-act="learnnew">Học ${g.cand.length} từ này</button></div>${g.own ? '' : '<p class="soft small">Các từ này sẽ được thêm vào sổ từ. Nghĩa thông dụng do AI soạn sẵn trong từ điển EVE.</p>'}`}</section><div><button data-act="endgame">Quay lại</button></div></div>`;
+    ${g.own ? '' : `<div class="col" style="gap:8px"><b>Số nghĩa mỗi từ</b><div class="chips" role="group" aria-label="Số nghĩa mỗi từ">${Object.entries(NSENSE).map(([k, v]) => chip('nsense', k, +k === nsense(), v)).join('')}</div><p class="soft">Lấy các nghĩa thông dụng nhất. Càng nhiều nghĩa, bài học càng dài.</p></div>`}
+    ${g.busy ? '<p>Đang chọn từ…</p>' : g.err ? '<p class="red">Không tải được từ điển. Kiểm tra mạng rồi chọn lại trình độ.</p>' : !g.cand.length ? '<p>Không còn từ mới ở đây. Hãy chọn nguồn khác.</p>' : `<ul class="list new">${g.cand.map((r, i) => `<li><div><b lang="en">${esc(r.w)}</b> <span class="tag">${esc(pos(r.s[0].p))}</span><br>${esc((g.own ? L.senses(r) : firstSenses(r)).map((n) => L.meaning(r, n)).join(' / '))}</div>${g.own ? '' : `<button data-act="known" data-i="${i}" aria-label="Đã biết từ ${esc(r.w)}">Đã biết</button>`}</li>`).join('')}</ul><div><button class="main" data-act="learnnew">Học ${g.cand.length} từ này</button></div>${g.own ? '' : '<p class="soft small">Các từ này sẽ được thêm vào sổ từ. Nghĩa thông dụng do AI soạn sẵn trong từ điển EVE.</p>'}`}</section><div><button data-act="endgame">Quay lại</button></div></div>`;
 }
 // Vẽ một câu hỏi; g là phiên đang chạy (bài luyện hoặc phiên ôn)
 function askView(g, q, it) {
-  const done = g.verdict, mean = `<h2 style="font-size:28px">${esc(L.meaning(it))}</h2><p class="soft">${esc(pos(it.s[0].p))}</p>`;
+  const si = it.s[q.i]?.v ? q.i : 0, pic = picHtml(L.picOf(it, si)), done = g.verdict, mean = `<h2 style="font-size:28px">${esc(L.meaning(it, si))}</h2><p class="soft">${esc(pos(it.s[si].p))}</p>`; // si: nghĩa đang hỏi
   const form = (label) => done ? '' : `<form class="foot col" data-form="drill"><label for="ans">${label}</label><input id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="en"><div class="row"><button class="main">Kiểm tra</button><button type="button" data-act="giveup">Không nhớ</button></div></form>`;
   const head = `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>`, big = `<div>${sayBtn(it.w, it.id, true).replace('class="say"', 'class="say bigsay"')}</div>`;
-  const opts = (byMeaning) => `<div class="opts foot">${q.options.map((id) => S.items.get(id)).filter(Boolean).map((o) => `<button ${done ? 'disabled style="opacity:1"' : ''} class="${done ? (o.id === q.id ? 'ok' : o.id === g.pick ? 'no' : '') : ''}" data-act="pick" data-id="${esc(o.id)}">${esc(byMeaning ? L.meaning(o) : o.w)}${done && o.id === q.id ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>`;
+  const opts = (byMeaning) => `<div class="opts foot">${q.options.map((id) => S.items.get(id)).filter(Boolean).map((o) => `<button ${done ? 'disabled style="opacity:1"' : ''} class="${done ? (o.id === q.id ? 'ok' : o.id === g.pick ? 'no' : '') : ''}" data-act="pick" data-id="${esc(o.id)}">${esc(byMeaning ? L.meaning(o, o.id === q.id ? si : 0) : o.w)}${done && o.id === q.id ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>`;
   let body = '';
   const fopts = (show = esc) => `<div class="opts foot">${q.opts.map((o) => `<button ${done ? 'disabled style="opacity:1"' : ''} class="${done ? (o === q.ans ? 'ok' : o === g.pick ? 'no' : '') : ''}" data-act="fpick" data-v="${esc(o)}">${show(o)}${done && o === q.ans ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>`, root = `<p class="soft">Họ từ của <b lang="en">${esc(it.w)}</b></p>`;
   if (q.k === 'fintro') body = famIntro(q.row);
@@ -476,16 +496,16 @@ function askView(g, q, it) {
   else if (q.k === 'fpos') body = `${root}<h2><span lang="en">${esc(q.m.w)}</span> là từ loại nào?</h2><div>${sayBtn(q.m.w)}</div>${fopts((o) => esc(pos(o)))}`;
   else if (q.k === 'ftype') body = `${root}<h2>Viết dạng ${esc(pos(q.m.p))} của <span lang="en">${esc(it.w)}</span></h2><p>Nghĩa: ${esc(q.m.v)}</p>${form('Từ cần viết')}`;
   else if (q.k === 'flash') body = !g.shown ? `<div class="col" style="margin:auto 0">${q.dir === 'ev' ? head : mean}</div><div class="foot"><button class="main" style="width:100%" data-act="flip">Lật thẻ</button></div>`
-    : `${head}<div class="withpic"><div class="col">${sensesHtml(it.s.slice(0, 2))}</div>${picHtml(it.pic)}</div>${exHtml(it.x.slice(0, 2))}<div class="foot two2b"><button class="danger" data-act="self" data-ok="">Chưa nhớ</button><button class="main" data-act="self" data-ok="1">Đã nhớ</button></div>`;
+    : `${head}${facts(it, 2)}<div class="foot two2b"><button class="danger" data-act="self" data-ok="">Chưa nhớ</button><button class="main" data-act="self" data-ok="1">Đã nhớ</button></div>`;
   else if (q.k === 'guess') body = `<h2>Từ tô đậm nghĩa là gì?</h2><p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${esc(q.c[1])}</span>${esc(q.c[2])}</p>${opts(true)}`;
   else if (q.k === 'hear') body = `<h2>Bạn vừa nghe từ nào?</h2>${big}${opts(false)}`;
-  else if (q.k === 'picture') body = `<h2>Hình này là từ nào?</h2><div class="bigpic">${picHtml(it.pic)}</div>${opts(false)}`;
-  else if (q.k === 'intro') body = `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div><div class="withpic"><div class="col">${sensesHtml(it.s.slice(0, 2))}</div>${picHtml(it.pic)}</div>${exHtml(it.x.slice(0, 2))}<div class="foot"><button class="main" style="width:100%" data-act="next">Tiếp tục</button></div>`;
-  else if (q.k === 'pick') body = q.dir === 'ev' ? head + opts(true) : mean + picHtml(it.pic) + opts(false);
+  else if (q.k === 'picture') body = `<h2>Hình này là từ nào?</h2><div class="bigpic">${pic}</div>${opts(false)}`;
+  else if (q.k === 'intro') body = `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>${facts(it, 2)}<div class="foot"><button class="main" style="width:100%" data-act="next">Tiếp tục</button></div>`;
+  else if (q.k === 'pick') body = q.dir === 'ev' ? head + opts(true) : mean + pic + opts(false);
   else if (q.k === 'listen') body = `<h2>Nghe và gõ lại từ</h2>${big}${form('Từ bạn nghe được')}`;
-  else if (q.k === 'type') body = `${mean}${picHtml(it.pic)}${form('Gõ từ tiếng Anh')}`;
+  else if (q.k === 'type') body = `${mean}${pic}${form('Gõ từ tiếng Anh')}`;
   else if (q.k === 'cloze') body = `<p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${done ? esc(q.c[1]) : `<span aria-hidden="true">${esc(q.c[1][0])}______</span>`}</span>${esc(q.c[2])}</p><p class="soft">${esc(q.c[3])}</p>${form(`Từ còn thiếu, bắt đầu bằng chữ ${esc(q.c[1][0])}`)}`;
-  else if (q.k === 'spell') { let n = 0; const on = g.put.map((i) => q.t[i]); body = `${mean}${picHtml(it.pic)}<div class="slots" aria-label="Chữ đã xếp" lang="en">${[...it.w].map((c) => /[a-z]/i.test(c) ? `<span>${esc(on[n++] ?? '')}</span>` : `<i>${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join('')}</div>${done ? '' : `<div class="foot col"><div class="tiles">${q.t.map((c, i) => `<button data-act="tile" data-i="${i}" ${g.put.includes(i) ? 'disabled' : ''} lang="en">${esc(c)}</button>`).join('')}</div><div class="row"><button data-act="untile" ${g.put.length ? '' : 'disabled'}>Xóa chữ cuối</button><button data-act="giveup">Không nhớ</button></div></div>`}`; }
+  else if (q.k === 'spell') { let n = 0; const on = g.put.map((i) => q.t[i]); body = `${mean}${pic}<div class="slots" aria-label="Chữ đã xếp" lang="en">${[...it.w].map((c) => /[a-z]/i.test(c) ? `<span>${esc(on[n++] ?? '')}</span>` : `<i>${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join('')}</div>${done ? '' : `<div class="foot col"><div class="tiles">${q.t.map((c, i) => `<button data-act="tile" data-i="${i}" ${g.put.includes(i) ? 'disabled' : ''} lang="en">${esc(c)}</button>`).join('')}</div><div class="row"><button data-act="untile" ${g.put.length ? '' : 'disabled'}>Xóa chữ cuối</button><button data-act="giveup">Không nhớ</button></div></div>`}`; }
   return body;
 }
 function drillView() {
@@ -497,8 +517,9 @@ function drillView() {
     const ok = g.total - g.wrong.size; return `<section class="sheet hero"><h1>Đúng ${ok} trên ${g.total} câu</h1>${g.mode === 'test' ? `<p class="big">${Math.round(100 * ok / g.total)}%</p>` : ''}${wrongHtml([...g.wrong])}<div class="row"><button class="main" data-act="drill" data-m="${g.mode}" data-n="${g.n}">Làm lượt mới</button><button data-act="endgame">Chọn bài khác</button></div></section>`;
   }
   const it = S.items.get(q.id), done = g.verdict, body = askView(g, q, it);
+  const others = q.m ? [] : L.senses(it).filter((n) => n !== (it.s[q.i]?.v ? q.i : 0)).slice(0, 5).map((n) => L.meaning(it, n));
   const said = esc(g.typed.trim()), msg = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${said}”`, wrong: q.options || q.opts ? 'Chưa đúng' : `Chưa đúng, bạn ${q.k === 'spell' ? 'xếp' : 'gõ'} “${said}”`, blank: 'Đáp án' }[done];
-  const after = done && q.m ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p><div class="row"><span class="word" style="font-size:28px" lang="en">${esc(q.m.w)}</span>${sayBtn(q.m.w)}<span class="tag">${esc(pos(q.m.p))}</span></div><p>${esc(q.m.v)}</p>${famStudy([[it.w, it.s[0]?.p ?? ''], ...it.f])}<button class="main" data-act="next">Câu tiếp</button></div>` : done ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p>${q.options ? (q.k === 'guess' ? `<p class="soft">${esc(it.x.find((x) => x[0].startsWith(q.c[0]) && x[0].endsWith(q.c[2]))?.[1] ?? '')}</p>` : '') : `<div class="row"><span class="word" style="font-size:32px" lang="en">${esc(it.w)}</span>${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>${q.k === 'listen' || q.k === 'cloze' ? `<p>${esc(L.meaning(it))}</p>` : ''}`}<button class="main" data-act="next">Câu tiếp</button></div>` : '';
+  const after = done && q.m ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p><div class="row"><span class="word" style="font-size:28px" lang="en">${esc(q.m.w)}</span>${sayBtn(q.m.w)}<span class="tag">${esc(pos(q.m.p))}</span></div><p>${esc(q.m.v)}</p>${famStudy([[it.w, it.s[0]?.p ?? ''], ...it.f])}<button class="main" data-act="next">Câu tiếp</button></div>` : done ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p>${q.options ? (q.k === 'guess' ? `<p class="soft">${esc(it.x.find((x) => x[0].startsWith(q.c[0]) && x[0].endsWith(q.c[2]))?.[1] ?? '')}</p>` : '') : `<div class="row"><span class="word" style="font-size:32px" lang="en">${esc(it.w)}</span>${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>${q.k === 'listen' || q.k === 'cloze' ? `<p>${esc(L.meaning(it, q.i))}</p>` : ''}`}${others.length ? `<p class="soft"><b>Nghĩa khác:</b> ${esc(others.join(' / '))}</p>` : ''}<button class="main" data-act="next">Câu tiếp</button></div>` : '';
   return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${NAMES[g.mode]}, ${/learn$/.test(g.mode) ? 'bước' : 'câu'} ${g.k + 1} trên ${g.qs.length}</span></div><div class="prog"><i style="width:${100 * g.k / g.qs.length}%"></i></div><section class="sheet card" data-q="${esc(q.id)}">${body}${after}</section><div><button data-act="endgame">Thoát</button></div></div>`;
 }
 function gameView() {
@@ -538,7 +559,7 @@ function render() {
   if (S.state.mode === 'loading') return;
   const r = route(); main.innerHTML = VIEWS[r](); P.fill(main);
   if (!dlg.open) picker = null;
-  if ($('#pics')) mountPicker($('#pics'), { get: () => add.pic, by: () => add.by, set: (x, b = null) => { add.pic = x; add.by = b; }, ctx: () => ({ word: add.rec.w, senses: picked().map((i) => add.rec.s[i]), family: (add.rec.f ?? []).map((f) => f[0]) }) });
+  if ($('#pics')) mountPicker($('#pics'), { pics: add.pics ??= {}, t: add.t, word: () => add.rec.w, family: () => (add.rec.f ?? []).map((f) => f[0]), targets: () => { const p = picked(); return (p.length ? p : [0]).map((i) => ({ k: String(i), s: add.rec.s[i] })); } });
   document.querySelectorAll('nav a').forEach((a) => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 let newer = false; // máy chủ đã có bản app mới hơn
@@ -555,13 +576,14 @@ const ACT = {
   study: () => begin(null), studyflag: () => begin(list().filter((i) => i.flag).map((i) => i.id)),
   pic: (b) => { const on = picker.get() === b.dataset.ref; picker.set(on ? '' : b.dataset.ref); picker.el.querySelectorAll('[data-act=pic]').forEach((x) => x.setAttribute('aria-pressed', !on && x === b)); drawBy(); },
   zoom: (b) => { const im = $('img', b); if (!im?.src) return; const z = $('#zoom'); z.innerHTML = '<button type="button" aria-label="Đóng hình"><img alt="Hình minh họa phóng to"></button>'; const i = $('img', z); i.referrerPolicy = 'no-referrer'; i.src = im.src; z.showModal(); },
+  pictarget: (b) => { const k = picker; k.t = b.dataset.v; k.q = $('#pic-q', k.el).value = ''; loadPics(); $('#pic-t .on', k.el)?.focus({ preventScroll: true }); },
   morepic: () => { picker.wide = true; picker.wideq = picker.q || picker.ctx().word; loadPics(); },
   picstyle: (b) => { picker.style = b.dataset.v; b.parentElement.querySelectorAll('button').forEach((x) => { x.setAttribute('aria-pressed', x === b); x.classList.toggle('on', x === b); }); loadPhotos(); },
   morephoto: () => loadPhotos(picker.page + 1), rephoto: () => loadPhotos(picker.page),
   hintq: (b) => { picker.q = $('#pic-q', picker.el).value = b.dataset.q; loadPics(); },
   photo: async (b) => {
-    const k = picker, p = k.photos[+b.dataset.i]; b.classList.add('busy');
-    try { const d = await P.shrink(await W.blob(p)); if (picker !== k) return; k.set(d, p.by); k.el.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === b)); drawBy(); toast('Đã gắn ảnh vào thẻ.'); }
+    const k = picker, t = k.t, p = k.photos[+b.dataset.i]; b.classList.add('busy');
+    try { const d = await P.shrink(await W.blob(p)); if (picker !== k) return; k.set(d, p.by, t); if (k.t === t) k.el.querySelectorAll('.pics [aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === b)); drawBy(); toast('Đã gắn ảnh vào thẻ.'); }
     catch { toast('Không tải được ảnh này. Hãy chọn ảnh khác.'); } finally { b.classList.remove('busy'); }
   },
   ownpic: () => $('#pic-file', picker.el).click(),
@@ -573,7 +595,7 @@ const ACT = {
   adds: () => { $('#e-s').insertAdjacentHTML('beforeend', rowS()); $('#e-s').lastElementChild.querySelector('[data-act]').type = 'button'; },
   addx: () => { $('#e-x').insertAdjacentHTML('beforeend', rowX()); $('#e-x').lastElementChild.querySelector('[data-act]').type = 'button'; },
   delrow: (b) => { const s = b.closest('[data-row=s]'); b.closest('[data-row]').remove(); drawTips(); if (s) loadPics(); },
-  tips: (b) => { const y = draft.rec.s[+b.dataset.i]; if (!roomFor('s', 'nghĩa')) return; addRow('#e-s', rowS(y)); const e = y.x?.[0]; if (e && !readX().some((o) => same(o[0], e[0])) && readX().length < 12) addRow('#e-x', rowX(e)); drawTips(); loadPics(); toast('Đã thêm nghĩa' + (e ? ' và câu ví dụ.' : '.')); },
+  tips: (b) => { const y = draft.rec.s[+b.dataset.i]; if (!roomFor('s', 'nghĩa')) return; const k = readS().some((o) => o.k === L.keyOf(y)) ? newKey() : L.keyOf(y); addRow('#e-s', rowS({ ...y, k })); const e = y.x?.[0] && [...y.x[0].slice(0, 2), k]; if (e && !readX().some((o) => same(o[0], e[0])) && readX().length < 12) addRow('#e-x', rowX(e)); drawTips(); loadPics(); toast('Đã thêm nghĩa' + (e ? ' và câu ví dụ.' : '.')); },
   tipx: (b) => { if (!roomFor('x', 'câu ví dụ')) return; addRow('#e-x', rowX(draft.ex[+b.dataset.i])); drawTips(); toast('Đã thêm câu ví dụ.'); },
   tipf: (b) => { $('#e-f').value = [...readF(), b.dataset.w].join(', '); drawTips(); },
   alltips: (b) => { draft.all = { ...draft.all, [b.dataset.v]: true }; drawTips(); }, retip: () => loadTips(), close: () => dlg.close(),
@@ -583,7 +605,7 @@ const ACT = {
   pick: (b) => { const c = live(); if (!c) return; c.st.pick = b.dataset.id; const o = S.items.get(b.dataset.id); c.st.typed = c.q.k === 'guess' || (c.q.k === 'pick' && c.q.dir === 'ev') ? L.meaning(o) : o.w; answer(b.dataset.id === c.q.id); },
   famlist: () => { game = { type: 'famlist', max: 60 }; render(); window.scrollTo(0, 0); }, fammore: () => { game.max += 100; render(); },
   famnext: () => { const ok = new Set(S.settings.fams ?? []); learnFam(famWords().filter((i) => !ok.has(i.id)), 2); }, famone: (b) => learnFam([S.items.get(b.dataset.id)], 1),
-  famadd: (b) => { const r = game.recs[b.dataset.w], m = game.qs[game.k].row.fam.find((x) => x.w === r.w), at = r.s.findIndex((s) => s.p === m.p && s.v); S.save(fromRec(r, [Math.max(0, at)], '', null)); b.parentElement.innerHTML = famAdd(r.w); toast(`Đã thêm “${r.w}” vào sổ.`); },
+  famadd: (b) => { const r = game.recs[b.dataset.w], m = game.qs[game.k].row.fam.find((x) => x.w === r.w), at = r.s.findIndex((s) => s.p === m.p && s.v); S.save(fromRec(r, [Math.max(0, at)], {})); b.parentElement.innerHTML = famAdd(r.w); toast(`Đã thêm “${r.w}” vào sổ.`); },
   fpick: (b) => { const c = live(); if (!c) return; c.st.pick = b.dataset.v; answer(b.dataset.v === c.q.ans); },
   next: () => { game.k++; ready(); }, giveup: () => answer(false, 'blank'),
   tile: (b) => putLetter(+b.dataset.i), untile: () => { live()?.st.put.pop(); render(); },
@@ -591,6 +613,7 @@ const ACT = {
   review: (b) => { S.configure({ review: b.dataset.l }); render(); main.querySelector('[data-act=review].on')?.focus({ preventScroll: true }); },
   rlevel: (b) => { S.configure({ rlevel: b.dataset.l }); render(); main.querySelector('[data-act=rlevel].on')?.focus({ preventScroll: true }); },
   way: (b) => { S.configure({ way: b.dataset.l }); render(); main.querySelector('[data-act=way].on')?.focus({ preventScroll: true }); },
+  nsense: (b) => { S.configure({ nsense: +b.dataset.l }); render(); main.querySelector('[data-act=nsense].on')?.focus({ preventScroll: true }); },
   hard: (b) => { S.configure({ hard: b.dataset.l }); render(); main.querySelector('[data-act=hard].on')?.focus({ preventScroll: true }); },
   flip: () => { const q = game.qs[game.k], it = S.items.get(q.id); game.shown = true; if (q.dir === 've' && S.settings.autoplay) say(it.w, it, true); render(); $('.card [data-ok="1"]')?.focus({ preventScroll: true }); window.scrollTo(0, 0); },
   self: (b) => { const q = game.qs[game.k]; if (!b.dataset.ok) { game.miss[q.id] = (game.miss[q.id] ?? 0) + 1; if ((q.again ?? 0) < 2) game.qs.push({ ...q, again: (q.again ?? 0) + 1 }); } game.k++; ready(); },
@@ -600,7 +623,7 @@ const ACT = {
     if (!await pull(g, i).catch(() => false)) g.cand.splice(i, 1);
     g.lock = false; if (game === g) { render(); main.querySelector(`[data-act=known][data-i="${i}"]`)?.focus(); }
   },
-  learnnew: () => { if (game.lock) return; if (game.own) return startLesson(game.cand); const its = game.cand.map((r) => fromRec(r, [0], '', null)); its.forEach(S.save); startLesson(its); },
+  learnnew: () => { if (game.lock) return; if (game.own) return startLesson(game.cand); const its = game.cand.map((r) => fromRec(r, firstSenses(r), {})); its.forEach(S.save); startLesson(its); },
   export: exportFile, copy: () => navigator.clipboard.writeText(L.backup(list(), S.settings, Date.now())).then(() => toast('Đã sao chép. Dán vào một file .json để giữ lại.'), () => toast('Trình duyệt không cho sao chép.')),
   apply: () => { const all = [...incoming.add, ...incoming.update]; all.forEach(S.save); incoming = null; render(); toast(`Đã khôi phục ${all.length} từ.`); }, cancelin: () => { incoming = null; render(); },
   offline: async (b) => { b.disabled = true; try { await D.downloadAll((k, n) => { b.textContent = `Đã tải ${Math.round(100 * k / n)}%`; }); await P.downloadAll(); b.textContent = navigator.serviceWorker?.controller ? 'Đã tải xong' : 'Tải lại trang rồi bấm lần nữa'; } catch { b.textContent = 'Lỗi mạng, bấm để thử lại'; b.disabled = false; } },
@@ -614,6 +637,7 @@ document.body.append(Object.assign(document.createElement('dialog'), { id: 'zoom
 $('#zoom').addEventListener('click', () => $('#zoom').close()); $('#zoom').addEventListener('close', () => { $('#zoom').textContent = ''; ($('#ans') ?? $('#typed'))?.focus({ preventScroll: true }); });
 dlg.addEventListener('close', () => { picker = null; dlg.textContent = ''; if ($('#pics')) render(); });
 let wordT; document.addEventListener('input', (e) => { if (e.target.id === 'e-w') { clearTimeout(wordT); wordT = setTimeout(() => { if ($('#e-w')) { loadTips(); loadPics(); } }, 500); } });
+document.addEventListener('input', (e) => { if (picker && e.target.closest('[data-row=s]')) drawTargets(); });
 document.addEventListener('input', async (e) => {
   if (e.target.id === 'pic-q') { clearTimeout(picT); picT = setTimeout(() => { if (!picker || !picker.el.contains(e.target)) return; $('#pic-msg', picker.el).textContent = ''; const u = P.link(e.target.value); if (u) linkPic(u); else { picker.q = e.target.value.trim(); loadPics(); } }, 600); }
   if (e.target.id === 'find') { find = e.target.value; $('#rows').innerHTML = rows(); }
