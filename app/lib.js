@@ -200,7 +200,7 @@ export const MAINPOS = ['noun', 'verb', 'adjective', 'adverb'];
 export function famRow(it, recs) {
   const fam = it.f.flatMap(([w, p], i) => {
     const r = recs[i], m = r && famMeaning(r, p); if (!m?.v || r.w.toLowerCase() === it.w.toLowerCase()) return [];
-    return [{ w: r.w, p: m.p, v: m.v, x: [...r.s.filter((s) => s.p === m.p).flatMap((s) => s.x ?? []), ...(r.x ?? [])], ps: [...new Set(r.s.map((s) => s.p))].filter((q) => MAINPOS.includes(q)) }];
+    return [{ w: r.w, p: m.p, v: m.v, x: [...r.s.filter((s) => s.p === m.p).flatMap((s) => s.x ?? []), ...(r.x ?? [])], ps: [...new Set(r.s.map((s) => s.p))].filter((q) => MAINPOS.includes(q)), us: r.us || r.uk || '', z: r.z ?? 0 }];
   });
   return { id: it.id, w: it.w, p: it.s[0]?.p ?? '', v: meaning(it), fam };
 }
@@ -226,6 +226,25 @@ export function famDrill(rows, n, rnd = Math.random) {
     let q = null; for (const k of [kinds[out.length % 4], ...shuffle(kinds, rnd)]) if ((q = make(k, r, m))) break; if (q) out.push(q);
   }
   return out;
+}
+// Dấu hiệu nhận biết từ loại qua đuôi hoặc tiền tố; chỉ nêu khi khớp với từ loại thật của từ và từ gốc không có sẵn đuôi đó
+const TAIL = [['noun', /(tion|sion)$/, 'thường tạo danh từ'], ['noun', /ment$/, 'thường tạo danh từ'], ['noun', /ness$/, 'tạo danh từ từ tính từ'], ['noun', /(ity|ety)$/, 'thường tạo danh từ từ tính từ'], ['noun', /(ance|ence|ancy|ency)$/, 'thường tạo danh từ'], ['noun', /ship$/, 'thường tạo danh từ'], ['noun', /ist$/, 'thường chỉ người'], ['noun', /(er|or)$/, 'thường chỉ người hoặc vật làm việc đó'],
+  ['adverb', /ly$/, 'thường tạo trạng từ từ tính từ'], ['adjective', /less$/, 'tạo tính từ, nghĩa là “không có”'], ['adjective', /ful$/, 'thường tạo tính từ'], ['adjective', /(able|ible)$/, 'tạo tính từ, nghĩa là “có thể”'], ['adjective', /ive$/, 'thường tạo tính từ'], ['adjective', /ous$/, 'thường tạo tính từ'], ['adjective', /(ical|ic|al)$/, 'thường tạo tính từ'], ['verb', /(ize|ise|ify)$/, 'thường tạo động từ']];
+const HEAD = [[/^(un|in|im|il|ir|dis|non)-?/, 'thường mang nghĩa phủ định hoặc trái ngược'], [/^re-?/, 'thường mang nghĩa “làm lại”'], [/^mis/, 'thường mang nghĩa “làm sai”']];
+export function affix(root, w, p) {
+  const a = root.toLowerCase(), b = w.toLowerCase(), out = []; if (/\s/.test(b)) return out;
+  for (const [re, t] of HEAD) { const m = b.match(re)?.[0]; if (m && b.length - m.length > 2 && !a.startsWith(m) && b.slice(m.length, m.length + 3) === a.slice(0, 3)) { out.push([m.replace(/-$/, '') + '-', t]); break; } }
+  const t = TAIL.find(([q, re]) => q === p && re.test(b)), m = t && b.match(t[1])[0]; if (m && !a.endsWith(m)) out.push(['-' + m, t[2]]);
+  return out;
+}
+// Bài học họ từ: xem cả họ trước, rồi luyện từng dạng; họ ít từ thì luyện thêm một lượt kiểu câu khác
+export const FAMMAX = 6;
+export function famLesson(rows, rnd = Math.random) {
+  return rows.flatMap((r) => {
+    const row = { ...r, fam: [...r.fam].sort((a, b) => b.z - a.z).slice(0, FAMMAX) }, n = row.fam.length; if (!n) return [];
+    const seen = new Set(), qs = [...famDrill([row], n, rnd), ...(n < 4 ? [...famDrill([row], n, rnd), ...famDrill([row], n, rnd)] : [])].filter((q) => !seen.has(q.k + q.m.w) && seen.add(q.k + q.m.w)).slice(0, Math.max(n, 2 * Math.min(n, 3)));
+    return [{ k: 'fintro', id: r.id, row }, ...qs];
+  });
 }
 // Dạng câu cho một thẻ đến hạn ở trang Ôn tập. null: dùng flashcard (từ chưa học lần nào luôn là flashcard).
 const MIX = { easy: ['card', 'pick', 'hear'], mid: ['card', 'pick', 'spell', 'cloze'], hard: ['card', 'type', 'listen', 'cloze'] };

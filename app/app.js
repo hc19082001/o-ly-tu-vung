@@ -319,12 +319,36 @@ const LEVELS = { A1: 'mới bắt đầu', A2: 'cơ bản', B1: 'trung cấp', B
 const WAY = { shuffle: ['Xáo trộn', 'Hệ thống chọn ngẫu nhiên cách học cho từng từ trong bài.'], steps: ['Từng bước', 'Xem nghĩa, chọn nghĩa rồi luyện dần.'], cards: ['Flashcard', 'Lật thẻ và tự đánh giá đã nhớ hay chưa.'], context: ['Qua câu', 'Đoán nghĩa từ trong câu trước khi xem đáp án.'], sound: ['Nghe trước', 'Nghe phát âm, nhận ra từ rồi mới xem nghĩa.'], picture: ['Qua hình', 'Nhìn hình để nhớ từ. Từ chưa có hình sẽ được tự gắn hình, đổi được trong Sổ từ.'] };
 const HARD = { easy: ['Dễ', 'nhận ra từ'], mid: ['Vừa', 'nhớ lại có gợi ý'], hard: ['Khó', 'tự viết ra từ'] };
 const wayOf = () => WAY[S.settings.way] ? S.settings.way : 'steps', hardOf = () => HARD[S.settings.hard] ? S.settings.hard : 'mid';
-const NAMES = { quiz: 'Trắc nghiệm', listen: 'Nghe và gõ', cloze: 'Điền từ vào câu', spell: 'Xếp chữ cái', test: 'Bài kiểm tra', learn: 'Học từ mới', fam: 'Họ từ' };
+const NAMES = { quiz: 'Trắc nghiệm', listen: 'Nghe và gõ', cloze: 'Điền từ vào câu', spell: 'Xếp chữ cái', test: 'Bài kiểm tra', learn: 'Học từ mới', fam: 'Họ từ', famlearn: 'Học họ từ' };
+// Học họ từ: chọn từ trong sổ, xem cả họ rồi luyện
+const famWords = () => { const ok = new Set(S.settings.fams ?? []); return list().filter((i) => i.f.length && L.meaning(i)).sort((a, b) => ok.has(a.id) - ok.has(b.id) || b.at - a.at); };
+const famRows = async (its, recs) => Promise.all(its.map(async (i) => L.famRow(i, await Promise.all(i.f.map(async ([w]) => { const r = await D.lookup(w); if (!r || r.from) return null; if (recs) recs[r.rec.w] = r.rec; return r.rec; })))));
+async function learnFam(its, n) {
+  const g = game = { type: 'wait', msg: 'Đang chuẩn bị bài họ từ…' }, recs = {}; render();
+  try {
+    const rows = []; for (let i = 0; i < its.length && rows.length < n; i += 4) rows.push(...(await famRows(its.slice(i, i + 4), recs)).filter((r) => r.fam.length));
+    if (game !== g) return; rows.length = Math.min(rows.length, n);
+    if (!rows.length) { game = { type: 'famlist', max: 60 }; render(); return toast('Từ điển chưa có nghĩa cho họ từ của từ này. Hãy chọn từ khác.'); }
+    game = { type: 'drill', mode: 'famlearn', recs, words: rows.map((r) => r.id), qs: L.famLesson(rows), k: 0, wrong: new Set(), errs: 0, slips: [] }; ready();
+  } catch { if (game === g) { game = { type: 'famlist', max: 60 }; render(); toast('Không tải được từ điển. Kiểm tra mạng rồi thử lại.'); } }
+}
+function famListView() {
+  const all = famWords(), ok = new Set(S.settings.fams ?? []), left = all.filter((i) => !ok.has(i.id)).length;
+  return `<div class="col" style="max-width:820px;margin:auto"><h1 class="desk">Học họ từ</h1><section class="sheet col"><p>${left ? `Còn ${left} trên ${all.length} từ trong sổ chưa học họ từ.` : `Bạn đã học họ từ của cả ${all.length} từ. Bấm vào một từ để học lại.`}</p>${left ? `<div><button class="main" data-act="famnext">Học ${Math.min(2, left)} từ tiếp theo</button></div><p class="soft">Hoặc bấm vào từ bạn muốn học:</p>` : ''}
+    <ul class="list">${all.slice(0, game.max).map((i) => `<li><button data-act="famone" data-id="${esc(i.id)}"><b lang="en">${esc(i.w)}</b><span class="m" lang="en">${esc(i.f.slice(0, 4).map((f) => f[0]).join(', '))}</span><span class="tag">${ok.has(i.id) ? 'Đã học' : 'Chưa học'}</span></button></li>`).join('')}</ul>${all.length > game.max ? '<div><button data-act="fammore">Xem thêm</button></div>' : ''}</section><div><button data-act="endgame">Quay lại</button></div></div>`;
+}
+const famAdd = (w) => S.items.has(L.idOf(w)) ? '<span class="soft small">Đã có trong sổ</span>' : `<button data-act="famadd" data-w="${esc(w)}" aria-label="Thêm ${esc(w)} vào sổ">Thêm vào sổ</button>`;
+function famIntro(r) {
+  const it = S.items.get(r.id);
+  return `<h2>Họ từ của <span lang="en">${esc(r.w)}</span></h2><div class="famcard root"><div class="row"><span class="word" lang="en">${esc(r.w)}</span>${sayBtn(r.w, r.id)}${ipaHtml(it)}<span class="tag">${esc(pos(r.p))}</span></div><p>${esc(r.v)}</p></div>
+    ${r.fam.map((m) => { const ex = m.x.find((e) => e[1] && L.blank(e[0], m.w)) ?? null, tip = L.affix(r.w, m.w, m.p); return `<div class="famcard"><div class="row"><span class="word" lang="en">${esc(m.w)}</span>${sayBtn(m.w)}${m.us ? `<span class="ipa">${esc(m.us)}</span>` : ''}<span class="tag">${esc(pos(m.p))}</span><span class="end">${famAdd(m.w)}</span></div><p>${esc(m.v)}</p>${tip.map(([a, t]) => `<p class="soft small"><b lang="en">${esc(a)}</b> ${esc(t)}.</p>`).join('')}${ex ? exHtml([ex]) : ''}</div>`; }).join('')}
+    <div class="foot"><button class="main" style="width:100%" data-act="next">Luyện tập họ từ này</button></div>`;
+}
 async function startFam(n) { // ưu tiên từ sắp quên, sau đó tới từ chưa học
   const has = (i) => i.f.length && L.meaning(i), weak = L.weakest(list(), Infinity, Date.now()).filter(has), ids = new Set(weak.map((i) => i.id)), its = [...weak, ...L.shuffle(list().filter((i) => has(i) && !ids.has(i.id)))].slice(0, n);
   const g = game = { type: 'wait', msg: 'Đang chuẩn bị bài họ từ…' }; render();
   try {
-    const rows = await Promise.all(its.map(async (i) => L.famRow(i, await Promise.all(i.f.map(async ([w]) => { const r = await D.lookup(w); return r && !r.from ? r.rec : null; })))));
+    const rows = await famRows(its);
     if (game !== g) return; const qs = L.famDrill(rows, n);
     if (!qs.length) { game = null; render(); return toast('Chưa có họ từ phù hợp. Hãy thêm từ khác vào sổ.'); }
     game = { type: 'drill', mode: 'fam', n, qs, total: qs.length, k: 0, wrong: new Set(), errs: 0, slips: [] }; ready();
@@ -356,11 +380,13 @@ function ready() { // vào một câu mới
   render(); window.scrollTo(0, 0); if (!q) return;
   const it = S.items.get(q.id);
   const ear = q.k === 'listen' || q.k === 'hear';
-  if (ear || (S.settings.autoplay && (q.k === 'intro' || (/^(pick|flash)$/.test(q.k) && q.dir === 'ev')))) say(it.w, it, !ear);
+  if (ear || (S.settings.autoplay && (q.k === 'intro' || q.k === 'fintro' || (/^(pick|flash)$/.test(q.k) && q.dir === 'ev')))) say(it.w, it, !ear);
   ($('#ans') ?? $('.card [data-act=next], .card [data-act=flip]') ?? main).focus({ preventScroll: true });
 }
 function finish() {
-  game.end = true; if (game.mode !== 'learn') return;
+  game.end = true;
+  if (game.mode === 'famlearn') S.configure({ fams: [...new Set([...(S.settings.fams ?? []), ...game.words])].slice(-3000) });
+  if (game.mode !== 'learn') return;
   for (const id of game.words) { const it = S.items.get(id); if (it && !it.srs.ev) S.save(L.rate(it, 'ev', L.lessonGrade(game.miss[id] ?? 0), Date.now(), S.settings)); }
 }
 const live = () => route() === 'on-tap' ? study && !study.shown && study.q ? { st: study, q: study.q } : null : game?.type === 'drill' && !game.verdict && game.qs[game.k] ? { st: game, q: game.qs[game.k] } : null;
@@ -372,12 +398,12 @@ function answer(ok, verdict) {
   }
   const q = game.qs[game.k], it = S.items.get(q.id); if (game.verdict) return;
   game.verdict = verdict ?? (ok ? 'right' : 'wrong');
-  if (q.m) { if (!ok) { game.errs++; game.slips.push(q.m); } famFill([[it.w, it.s[0]?.p ?? ''], ...it.f]); }
+  if (q.m) { if (!ok) { game.errs++; game.slips.push(q.m); if (game.mode === 'famlearn' && (q.again ?? 0) < 2) game.qs.push({ ...q, again: (q.again ?? 0) + 1 }); } famFill([[it.w, it.s[0]?.p ?? ''], ...it.f]); }
   else if (!ok && !q.free) {
     game.wrong.add(q.id);
     if (game.mode === 'learn') { game.miss[q.id] = (game.miss[q.id] ?? 0) + 1; if ((q.again ?? 0) < 2) game.qs.push({ ...q, again: (q.again ?? 0) + 1 }); } else flagWrong([q.id]);
   }
-  if (S.settings.autoplay && !(q.k === 'pick' && q.dir === 'ev') && q.k !== 'hear') q.m ? say(q.m.w, null, true) : say(it.w, it, true);
+  if (S.settings.autoplay && !(q.k === 'pick' && q.dir === 'ev') && q.k !== 'hear') q.m ? say(q.m.w, game.recs?.[q.m.w] ?? null, true) : say(it.w, it, true);
   render(); $('[data-act=next]')?.focus({ preventScroll: true }); $('.after')?.scrollIntoView({ block: 'nearest' });
 }
 function typeAnswer(text) {
@@ -421,9 +447,10 @@ const card = (h, p, btn, extra = '') => `<section class="sheet"><div class="col"
 function hubView() {
   const pool = L.weakest(list(), Infinity, Date.now()), n = pool.length, nf = L.fresh(list()).length, lv = nf ? 'own' : LEVELS[S.settings.level] ? S.settings.level : 'B1', b = S.settings.best?.['match' + Math.min(6, n)];
   const nfam = list().filter((i) => i.f.length && L.meaning(i)).length;
+  const nfl = famWords().filter((i) => (S.settings.fams ?? []).includes(i.id)).length;
   const play = (m, t) => `<button class="main" data-act="drill" data-m="${m}">${t}</button>`, nc = pool.filter((i) => L.clozes(i).length).length, ns = pool.filter((i) => L.spellable(i.w)).length;
   return `<div class="col" style="gap:20px"><h1 class="desk">Luyện tập</h1><div class="games g3">${card('Học từ mới', `Mỗi bài 5 từ. Cách học: ${WAY[wayOf()][0].toLowerCase()}, mức ${HARD[hardOf()][0].toLowerCase()}. Học xong, từ vào lịch ôn.`, `${nf ? `<button class="main" data-act="lesson">Học ${Math.min(5, nf)} từ trong sổ</button>` : ''}<button class="${nf ? '' : 'main'}" data-act="level" data-l="${lv}">Chọn từ và cách học</button>`, nf ? `<p class="soft">Sổ của bạn có ${nf} từ chưa học.</p>` : '')}
-    ${n < 4 ? card('Kiểm tra từ cũ', `Cần ít nhất 4 từ đã học và khác nghĩa nhau. Bạn đang có ${n} từ.`, '<a class="btn" href="#on-tap">Đi ôn tập</a>') : card('Kiểm tra từ cũ', 'Trộn trắc nghiệm, nghe, điền câu và tự gõ. Chấm điểm ở cuối bài.', `${play('test', `Kiểm tra ${Math.min(10, n)} câu`)}${n > 10 ? `<button data-act="drill" data-m="test" data-n="20">${Math.min(20, n)} câu</button>` : ''}`)}${nfam ? card('Kiểm tra họ từ', 'Chọn dạng từ điền vào câu, chọn theo nghĩa, nhận biết từ loại và tự viết dạng từ.', `${play('fam', 'Kiểm tra họ từ')}${nfam > 5 ? '<button data-act="drill" data-m="fam" data-n="20">20 câu</button>' : ''}`, `<p class="soft">${nfam} từ trong sổ có họ từ, gồm cả từ chưa học.</p>`) : card('Kiểm tra họ từ', 'Chưa dùng được vì sổ chưa có từ nào có họ từ. Hãy thêm những từ như decide, achieve, environment.', '<a class="btn" href="#them-tu">Thêm từ</a>')}</div>
+    ${n < 4 ? card('Kiểm tra từ cũ', `Cần ít nhất 4 từ đã học và khác nghĩa nhau. Bạn đang có ${n} từ.`, '<a class="btn" href="#on-tap">Đi ôn tập</a>') : card('Kiểm tra từ cũ', 'Trộn trắc nghiệm, nghe, điền câu và tự gõ. Chấm điểm ở cuối bài.', `${play('test', `Kiểm tra ${Math.min(10, n)} câu`)}${n > 10 ? `<button data-act="drill" data-m="test" data-n="20">${Math.min(20, n)} câu</button>` : ''}`)}${nfam ? card('Họ từ', 'Học các từ cùng họ với từ trong sổ: nghĩa, phát âm, ví dụ. Sau đó làm bài kiểm tra.', `<button class="main" data-act="famlist">Học họ từ</button><button data-act="drill" data-m="fam">Kiểm tra họ từ</button>`, `<p class="soft">Đã học họ từ của ${nfl} trên ${nfam} từ.</p>`) : card('Họ từ', 'Chưa dùng được vì sổ chưa có từ nào có họ từ. Hãy thêm những từ như decide, achieve, environment.', '<a class="btn" href="#them-tu">Thêm từ</a>')}</div>
     ${n < 4 ? '' : `<h2 class="desk">Game</h2><div class="games g3">${card('Nối từ với nghĩa', `Ghép ${Math.min(6, n)} cặp nhanh nhất có thể.`, '<button class="main" data-act="match">Chơi nối từ</button>', b ? `<p class="soft">Kỷ lục: ${sec(b)}</p>` : '')}${card('Trắc nghiệm', 'Mỗi câu 4 đáp án, hỏi xen kẽ hai chiều.', play('quiz', 'Chơi trắc nghiệm'))}${card('Nghe và gõ', 'Nghe phát âm rồi gõ lại từ.', play('listen', 'Chơi nghe và gõ'))}${nc ? card('Điền từ vào câu', 'Điền từ còn thiếu trong câu ví dụ.', play('cloze', 'Chơi điền từ')) : ''}${ns ? card('Xếp chữ cái', 'Xếp các chữ cái bị xáo trộn thành từ.', play('spell', 'Chơi xếp chữ')) : ''}</div><p class="desk"><span class="soft">Kiểm tra và game ưu tiên từ bạn sắp quên và hay sai. Lịch ôn không thay đổi, từ sai được đưa vào mục ôn lại.</span></p>`}</div>`;
 }
 const chip = (act, v, on, text, title = '') => `<button data-act="${act}" data-l="${v}" aria-pressed="${on}" class="${on ? 'on' : ''}" title="${esc(title)}">${text}</button>`;
@@ -443,7 +470,8 @@ function askView(g, q, it) {
   const opts = (byMeaning) => `<div class="opts foot">${q.options.map((id) => S.items.get(id)).filter(Boolean).map((o) => `<button ${done ? 'disabled style="opacity:1"' : ''} class="${done ? (o.id === q.id ? 'ok' : o.id === g.pick ? 'no' : '') : ''}" data-act="pick" data-id="${esc(o.id)}">${esc(byMeaning ? L.meaning(o) : o.w)}${done && o.id === q.id ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>`;
   let body = '';
   const fopts = (show = esc) => `<div class="opts foot">${q.opts.map((o) => `<button ${done ? 'disabled style="opacity:1"' : ''} class="${done ? (o === q.ans ? 'ok' : o === g.pick ? 'no' : '') : ''}" data-act="fpick" data-v="${esc(o)}">${show(o)}${done && o === q.ans ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>`, root = `<p class="soft">Họ từ của <b lang="en">${esc(it.w)}</b></p>`;
-  if (q.k === 'ffill') body = `${root}<h2>Chọn dạng từ đúng</h2><p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${done ? esc(q.c[1]) : '<span aria-label="chỗ trống">_______</span>'}</span>${esc(q.c[2])}</p>${done ? `<p class="soft">${esc(q.c[3])}</p>` : ''}${fopts()}`;
+  if (q.k === 'fintro') body = famIntro(q.row);
+  else if (q.k === 'ffill') body = `${root}<h2>Chọn dạng từ đúng</h2><p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${done ? esc(q.c[1]) : '<span aria-label="chỗ trống">_______</span>'}</span>${esc(q.c[2])}</p>${done ? `<p class="soft">${esc(q.c[3])}</p>` : ''}${fopts()}`;
   else if (q.k === 'fmean') body = `${done ? root : ''}<h2>Từ nào có nghĩa là “${esc(q.m.v)}”?</h2><p class="soft">${esc(pos(q.m.p))}</p>${fopts()}`;
   else if (q.k === 'fpos') body = `${root}<h2><span lang="en">${esc(q.m.w)}</span> là từ loại nào?</h2><div>${sayBtn(q.m.w)}</div>${fopts((o) => esc(pos(o)))}`;
   else if (q.k === 'ftype') body = `${root}<h2>Viết dạng ${esc(pos(q.m.p))} của <span lang="en">${esc(it.w)}</span></h2><p>Nghĩa: ${esc(q.m.v)}</p>${form('Từ cần viết')}`;
@@ -464,18 +492,20 @@ function drillView() {
   const g = game, q = g.qs[g.k];
   if (g.end || !q) {
     if (g.mode === 'learn') return `<section class="sheet hero"><h1>Đã học ${g.words.length} từ</h1><div class="col" style="gap:8px">${g.words.map((id) => S.items.get(id)).filter(Boolean).map((i) => `<p><b lang="en">${esc(i.w)}</b>: ${esc(L.meaning(i))}${i.srs.ev ? ` <span class="soft">(ôn lại sau ${L.span(Math.max(0, i.srs.ev.due - Date.now()))})</span>` : ''}</p>`).join('')}</div><div class="row"><button class="main" data-act="endgame">Xong</button><a class="btn" href="#on-tap">Đi ôn tập</a></div></section>`;
+    if (g.mode === 'famlearn') { const bad = [...new Map(g.slips.map((m) => [m.w, m])).values()], more = famWords().some((i) => !(S.settings.fams ?? []).includes(i.id)); return `<section class="sheet hero"><h1>Đã học họ từ của ${g.words.map((id) => S.items.get(id)?.w).filter(Boolean).map((w) => `<span lang="en">${esc(w)}</span>`).join(', ')}</h1>${bad.length ? `<div class="col" style="gap:8px"><b>Dạng từ cần xem lại</b><ul class="fam">${bad.map((m) => `<li><b lang="en">${esc(m.w)}</b> <span class="tag">${esc(pos(m.p))}</span> ${esc(m.v)}</li>`).join('')}</ul></div>` : '<p>Không sai câu nào.</p>'}<div class="row">${more ? '<button class="main" data-act="famnext">Học từ tiếp theo</button>' : ''}<button class="${more ? '' : 'main'}" data-act="drill" data-m="fam">Kiểm tra họ từ</button><button data-act="famlist">Chọn từ khác</button></div></section>`; }
     if (g.mode === 'fam') { const ok = g.total - g.errs; return `<section class="sheet hero"><h1>Đúng ${ok} trên ${g.total} câu</h1><p class="big">${Math.round(100 * ok / g.total)}%</p>${g.slips.length ? `<div class="col" style="gap:8px"><b>Dạng từ cần xem lại</b><ul class="fam">${g.slips.map((m) => `<li><b lang="en">${esc(m.w)}</b> <span class="tag">${esc(pos(m.p))}</span> ${esc(m.v)}</li>`).join('')}</ul><p class="soft small">Bấm để thêm vào sổ từ:</p><div class="chips">${[...new Set(g.slips.map((m) => m.w))].filter((w) => !S.items.has(L.idOf(w))).map((w) => `<button data-act="look" data-w="${esc(w)}" lang="en">${esc(w)}</button>`).join('')}</div></div>` : '<p>Không sai câu nào.</p>'}<div class="row"><button class="main" data-act="drill" data-m="fam" data-n="${g.n}">Làm lượt mới</button><button data-act="endgame">Chọn bài khác</button></div></section>`; }
     const ok = g.total - g.wrong.size; return `<section class="sheet hero"><h1>Đúng ${ok} trên ${g.total} câu</h1>${g.mode === 'test' ? `<p class="big">${Math.round(100 * ok / g.total)}%</p>` : ''}${wrongHtml([...g.wrong])}<div class="row"><button class="main" data-act="drill" data-m="${g.mode}" data-n="${g.n}">Làm lượt mới</button><button data-act="endgame">Chọn bài khác</button></div></section>`;
   }
   const it = S.items.get(q.id), done = g.verdict, body = askView(g, q, it);
   const said = esc(g.typed.trim()), msg = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${said}”`, wrong: q.options || q.opts ? 'Chưa đúng' : `Chưa đúng, bạn ${q.k === 'spell' ? 'xếp' : 'gõ'} “${said}”`, blank: 'Đáp án' }[done];
   const after = done && q.m ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p><div class="row"><span class="word" style="font-size:28px" lang="en">${esc(q.m.w)}</span>${sayBtn(q.m.w)}<span class="tag">${esc(pos(q.m.p))}</span></div><p>${esc(q.m.v)}</p>${famStudy([[it.w, it.s[0]?.p ?? ''], ...it.f])}<button class="main" data-act="next">Câu tiếp</button></div>` : done ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p>${q.options ? (q.k === 'guess' ? `<p class="soft">${esc(it.x.find((x) => x[0].startsWith(q.c[0]) && x[0].endsWith(q.c[2]))?.[1] ?? '')}</p>` : '') : `<div class="row"><span class="word" style="font-size:32px" lang="en">${esc(it.w)}</span>${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>${q.k === 'listen' || q.k === 'cloze' ? `<p>${esc(L.meaning(it))}</p>` : ''}`}<button class="main" data-act="next">Câu tiếp</button></div>` : '';
-  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${NAMES[g.mode]}, ${g.mode === 'learn' ? 'bước' : 'câu'} ${g.k + 1} trên ${g.qs.length}</span></div><div class="prog"><i style="width:${100 * g.k / g.qs.length}%"></i></div><section class="sheet card" data-q="${esc(q.id)}">${body}${after}</section><div><button data-act="endgame">Thoát</button></div></div>`;
+  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${NAMES[g.mode]}, ${/learn$/.test(g.mode) ? 'bước' : 'câu'} ${g.k + 1} trên ${g.qs.length}</span></div><div class="prog"><i style="width:${100 * g.k / g.qs.length}%"></i></div><section class="sheet card" data-q="${esc(q.id)}">${body}${after}</section><div><button data-act="endgame">Thoát</button></div></div>`;
 }
 function gameView() {
   if (!game) return hubView();
   if (game.type === 'wait') return '<section class="sheet hero"><h1>' + (game.msg ?? 'Đang tìm hình cho bài học…') + '</h1><div><button data-act="endgame">Thoát</button></div></section>';
   if (game.type === 'choose') return chooseView();
+  if (game.type === 'famlist') return famListView();
   if (game.type === 'drill') return drillView();
   const again = (act) => `<div class="row"><button class="main" data-act="${act}">Chơi lại</button><button data-act="endgame">Chọn game khác</button></div>`;
   if (game.type === 'match') {
@@ -520,7 +550,7 @@ async function exportFile() {
 }
 const ACT = {
   reload: () => location.reload(),
-  say: (b) => say(b.dataset.w, b.dataset.id === '*' ? draftRec : S.items.get(b.dataset.id)),
+  say: (b) => say(b.dataset.w, b.dataset.id === '*' ? draftRec : S.items.get(b.dataset.id) ?? game?.recs?.[b.dataset.w]),
   look: (b) => { if (dlg.open) dlg.close(); look(b.dataset.w); },
   study: () => begin(null), studyflag: () => begin(list().filter((i) => i.flag).map((i) => i.id)),
   pic: (b) => { const on = picker.get() === b.dataset.ref; picker.set(on ? '' : b.dataset.ref); picker.el.querySelectorAll('[data-act=pic]').forEach((x) => x.setAttribute('aria-pressed', !on && x === b)); drawBy(); },
@@ -551,6 +581,9 @@ const ACT = {
   more: () => { shown += 200; $('#rows').innerHTML = rows(); },
   match: startMatch, drill: (b) => startDrill(b.dataset.m, +b.dataset.n || 10), lesson: () => startLesson(L.fresh(list()).slice(0, 5)), endgame: () => { game = null; render(); }, tap: (b) => tapMatch(b.dataset.side, b.dataset.id),
   pick: (b) => { const c = live(); if (!c) return; c.st.pick = b.dataset.id; const o = S.items.get(b.dataset.id); c.st.typed = c.q.k === 'guess' || (c.q.k === 'pick' && c.q.dir === 'ev') ? L.meaning(o) : o.w; answer(b.dataset.id === c.q.id); },
+  famlist: () => { game = { type: 'famlist', max: 60 }; render(); window.scrollTo(0, 0); }, fammore: () => { game.max += 100; render(); },
+  famnext: () => { const ok = new Set(S.settings.fams ?? []); learnFam(famWords().filter((i) => !ok.has(i.id)), 2); }, famone: (b) => learnFam([S.items.get(b.dataset.id)], 1),
+  famadd: (b) => { const r = game.recs[b.dataset.w], m = game.qs[game.k].row.fam.find((x) => x.w === r.w), at = r.s.findIndex((s) => s.p === m.p && s.v); S.save(fromRec(r, [Math.max(0, at)], '', null)); b.parentElement.innerHTML = famAdd(r.w); toast(`Đã thêm “${r.w}” vào sổ.`); },
   fpick: (b) => { const c = live(); if (!c) return; c.st.pick = b.dataset.v; answer(b.dataset.v === c.q.ans); },
   next: () => { game.k++; ready(); }, giveup: () => answer(false, 'blank'),
   tile: (b) => putLetter(+b.dataset.i), untile: () => { live()?.st.put.pop(); render(); },

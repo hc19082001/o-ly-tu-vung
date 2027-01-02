@@ -129,3 +129,9 @@ test('cụm từ tìm ảnh', async () => {
   assert.deepEqual(all.slice(0, 2), ['bank', 'bank river']); assert.ok(all.length >= 28 && new Set(all).size === all.length);
   const drawn = phrases('bank', ['river'], true, 'drawn'), real = phrases('bank', [], true, 'real'); assert.ok(!drawn.includes('bank')); assert.ok(!real.some((x) => drawn.includes(x)));
 });
+test('bài học họ từ', () => {
+  const m = (w, p, v, z) => ({ w, p, v, z, x: [], ps: [p] }), row = { id: 'decide', w: 'decide', p: 'verb', v: 'quyết định', fam: [m('decisively', 'adverb', 'một cách dứt khoát', 2), m('decision', 'noun', 'sự quyết định', 5), m('decisive', 'adjective', 'dứt khoát', 3)] };
+  for (let i = 0; i < 40; i++) { const q = L.famLesson([row, { ...row, id: 'x', fam: [] }]); assert.equal(q[0].k, 'fintro'); assert.deepEqual(q[0].row.fam.map((x) => x.w), ['decision', 'decisive', 'decisively']); assert.equal(new Set(q.slice(1).map((x) => x.m.w)).size, 3); assert.ok(q.length >= 4 && q.length <= 7); assert.equal(new Set(q.slice(1).map((x) => x.k + x.m.w)).size, q.length - 1); }
+  assert.equal(L.famLesson([{ ...row, fam: Array.from({ length: 10 }, (_, i) => m('w' + i, 'noun', 'nghĩa ' + i, i)) }]).length, 1 + L.FAMMAX);
+  const a = (...x) => L.affix(...x).map((y) => y[0]); assert.deepEqual(a('decide', 'decision', 'noun'), ['-sion']); assert.deepEqual(a('happy', 'unhappiness', 'noun'), ['un-', '-ness']); assert.deepEqual(a('read', 'ready', 'adjective'), []); assert.deepEqual(a('friend', 'friendly', 'adjective'), []); assert.deepEqual(a('use', 'reuse', 'verb'), ['re-']); assert.deepEqual(a('act', 'react', 'verb'), ['re-']); assert.deepEqual(a('nation', 'national', 'adjective'), ['-al']);
+});
