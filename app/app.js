@@ -537,7 +537,20 @@ function gameView() {
 }
 
 /* ---------- Cài đặt ---------- */
-let incoming = null;
+let incoming = null, installer = null; // installer: lời mời cài đặt của trình duyệt (Chrome, Edge)
+const inApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; if (route() === 'cai-dat' && !incoming) render(); });
+addEventListener('appinstalled', () => { installer = null; toast('Đã cài ứng dụng Ô Ly.'); if (route() === 'cai-dat' && !incoming) render(); });
+function installView() {
+  if (self.claude) return '';
+  const move = '<p class="soft">Sổ từ nằm riêng trên từng máy. Để mang sổ từ máy khác sang: ở máy kia bấm “Tải file sao lưu” và gửi file sang đây, rồi dùng “Khôi phục từ file”.</p>';
+  if (inApp()) return `<section class="plain col"><h2>Ứng dụng</h2><p>Bạn đang dùng Ô Ly dưới dạng ứng dụng. App tự cập nhật khi có mạng.</p>${move}</section>`;
+  const how = installer ? '<button class="main" data-act="install">Cài ứng dụng</button>'
+    : isApple() ? '<ol class="steps"><li>Mở trang này bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên lên).</li><li>Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.</li></ol><p class="soft">Ứng dụng trên iPhone có sổ từ riêng, tách khỏi Safari. Nếu đã có từ trong Safari, hãy tải file sao lưu trước khi cài.</p>'
+    : '<ol class="steps"><li>Mở trang này bằng <b>Chrome</b>.</li><li>Bấm nút menu <b>⋮</b> ở góc trên.</li><li>Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.</li></ol>';
+  return `<section class="plain col" id="install"><h2>Cài thành ứng dụng</h2><p class="soft">Ô Ly có biểu tượng riêng trên màn hình chính, mở toàn màn hình và dùng được khi không có mạng.</p>${how}${move}</section>`;
+}
 function setView() {
   const s = S.settings, sel = (id, v, o) => `<select id="${id}">${o.map(([a, t]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`, chk = (id, v) => `<input type="checkbox" id="${id}" ${v ? 'checked' : ''}>`;
   const where = { cloud: 'Sổ từ được lưu trong tài khoản claude.ai của bạn và đồng bộ giữa các thiết bị.', local: 'Sổ từ chỉ lưu trong trình duyệt này. Xóa dữ liệu trình duyệt là mất, hãy sao lưu thường xuyên.', none: 'Trình duyệt này không lưu được dữ liệu.', lost: 'Đang mất kết nối với nơi lưu trữ.' }[S.state.mode];
@@ -548,6 +561,7 @@ function setView() {
     <div class="set"><label for="s-acc">Giọng đọc</label>${sel('s-acc', s.accent, [['us', 'Mỹ'], ['uk', 'Anh']])}</div>
     <div class="set" style="border:0"><label for="s-auto">Tự phát âm khi ôn</label>${chk('s-auto', s.autoplay)}</div></section></div>
   <div class="col"><section class="plain col"><h2>Sao lưu</h2><p class="soft">${where}</p><button data-act="export">Tải file sao lưu</button><button data-act="copy">Sao chép nội dung sao lưu</button><label for="file">Khôi phục từ file</label><input type="file" id="file" accept=".json,application/json">${incoming ? `<p>${incoming.add.length} từ mới, ${incoming.update.length} từ cập nhật, ${incoming.same} từ giữ nguyên${incoming.broken ? `, ${incoming.broken} mục lỗi bị bỏ qua` : ''}.</p><div class="row"><button class="main" data-act="apply" ${incoming.add.length + incoming.update.length ? '' : 'disabled'}>Khôi phục</button><button data-act="cancelin">Hủy</button></div>` : ''}</section>
+  ${installView()}
   ${self.claude ? '' : '<section class="plain col"><h2>Dùng khi không có mạng</h2><p class="soft">Tải toàn bộ từ điển và kho hình, khoảng 60 MB.</p><button data-act="offline">Tải từ điển về máy</button></section>'}
   <section class="desk small"><p class="soft">Lịch ôn: FSRS. Từ điển: <a style="color:inherit" href="https://github.com/quangnd159/eve-dictionary">EVE</a>, tổng hợp từ Wiktionary (CC BY-SA 4.0), FVDP của Hồ Ngọc Đức (GPL-2.0), Tatoeba (CC BY 2.0 FR), Open English WordNet (CC BY 4.0), CEFR-J, Octanove, wordfreq, CMUdict. Hình: <a style="color:inherit" href="https://mulberrysymbols.org">Mulberry Symbols</a> © Steve Lee và <a style="color:inherit" href="https://openmoji.org">OpenMoji</a> (đều CC BY-SA 4.0), đã nén lại.${self.claude ? '' : ' Ảnh chụp và file phát âm: Wikimedia Commons, từ bạn tìm được gửi tới trang này, tác giả ghi dưới ảnh trên thẻ.'} Phần nghĩa thông dụng do AI soạn sẵn.</p></section></div></div>`;
 }
@@ -567,6 +581,8 @@ function bar() { const s = $('#status'); s.textContent = S.state.error; if (!S.s
 async function exportFile() {
   const text = L.backup(list(), S.settings, Date.now()), d = new Date(), name = `o-ly-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
   if (self.claude) { const dl = await claude.use('downloads').catch(() => null); if (!dl) return toast('Không tải được file ở đây. Hãy dùng nút sao chép.'); return dl.save({ filename: name, data: text }).then(() => toast('Đã tạo file sao lưu.'), () => toast('Chưa lưu file sao lưu.')); }
+  // Trên điện thoại: mở bảng chia sẻ để gửi file qua Zalo, Drive, AirDrop hoặc lưu vào máy
+  if (matchMedia('(pointer: coarse)').matches) { const f = new File([text], name, { type: 'application/json' }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; /* không chia sẻ được thì tải xuống */ } } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
 }
 const ACT = {
@@ -626,6 +642,7 @@ const ACT = {
   learnnew: () => { if (game.lock) return; if (game.own) return startLesson(game.cand); const its = game.cand.map((r) => fromRec(r, firstSenses(r), {})); its.forEach(S.save); startLesson(its); },
   export: exportFile, copy: () => navigator.clipboard.writeText(L.backup(list(), S.settings, Date.now())).then(() => toast('Đã sao chép. Dán vào một file .json để giữ lại.'), () => toast('Trình duyệt không cho sao chép.')),
   apply: () => { const all = [...incoming.add, ...incoming.update]; all.forEach(S.save); incoming = null; render(); toast(`Đã khôi phục ${all.length} từ.`); }, cancelin: () => { incoming = null; render(); },
+  install: async () => { const e = installer; if (!e) return; installer = null; e.prompt(); await e.userChoice.catch(() => {}); if (route() === 'cai-dat') render(); },
   offline: async (b) => { b.disabled = true; try { await D.downloadAll((k, n) => { b.textContent = `Đã tải ${Math.round(100 * k / n)}%`; }); await P.downloadAll(); b.textContent = navigator.serviceWorker?.controller ? 'Đã tải xong' : 'Tải lại trang rồi bấm lần nữa'; } catch { b.textContent = 'Lỗi mạng, bấm để thử lại'; b.disabled = false; } },
 };
 const FORM = { look: (f) => look($('input', f).value), quick: (f) => look($('input', f).value), answer: show, edit: saveEdit, drill: () => typeAnswer($('#ans').value) };
