@@ -2,7 +2,7 @@
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const root = path.join(__dirname, '../app'), shots = process.env.SHOTS;
 const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json' };
-const srv = http.createServer((q, s) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { 'content-type': mime[f.split('.').pop()] || 'text/plain' }); s.end(d); }); });
+const srv = http.createServer((q, s) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); fs.readFile(f, (e, d) => { s.writeHead(e ? 404 : 200, { etag: global.TAG ?? 'a', 'content-type': mime[f.split('.').pop()] || 'text/plain' }); s.end(d); }); });
 const errs = [];
 const watch = (p) => { p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load/.test(m.text())) errs.push(m.text()); }); };
 const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
@@ -19,6 +19,7 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   const noWide = async (n) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'tràn ngang: ' + n);
   await p.getByText('Trang đầu của sổ từ').waitFor(); await snap(p, 'm-empty');
   // Tra và lưu
+  await p.goto(url + '#game'); await p.getByText('sổ chưa có từ nào có họ từ').waitFor(); await p.goto(url + '#on-tap');
   const addWord = async (w, save = true) => { await p.goto(url + '#them-tu'); await p.fill('#q', w); await p.press('#q', 'Enter'); if (save) { await p.click('[data-act=save]'); await p.getByText('Đã thêm').waitFor(); } };
   await addWord('enviroment', false); await p.locator('.chips button', { hasText: /^environment$/ }).click(); await p.locator('.word', { hasText: 'environment' }).waitFor(); await p.click('[data-act=save]');
   await addWord('went', false); await p.getByText('là một dạng của từ').waitFor(); assert.equal(await p.locator('.word').textContent(), 'go'); await p.click('[data-act=save]');
@@ -94,6 +95,7 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
     console.log(m, n, await p.locator('.hero h1').innerText()); if (m === 'test') await snap(p, 'm-test2');
   }
   await p.click('[data-act=endgame]');
+  global.TAG = 'b'; await p.evaluate(() => { __skip(61000); document.dispatchEvent(new Event('visibilitychange')); }); await p.getByText('App có bản mới').waitFor(); await p.click('[data-act=reload]'); await p.locator('.games').first().waitFor(); assert.equal(await p.getByText('App có bản mới').count(), 0);
   // Họ từ: chọn đáp án đầu tiên hoặc bỏ qua, điểm cuối bài phải khớp số câu đúng đã thấy
   await p.click('[data-m=fam]'); await p.locator('.card').waitFor(); { let good = 0, all = 0; const ks = new Set();
     while (await p.locator('.card').count()) { const k = await p.locator('.card h2').innerText(), kind = k.startsWith('Chọn') ? 'fill' : k.startsWith('Từ nào') ? 'mean' : k.startsWith('Viết') ? 'type' : 'pos'; if (!ks.has(kind)) { ks.add(kind); await snap(p, 'm-f' + kind); } await noWide('họ từ'); if (await p.locator('.opts').count()) await p.locator('.opts button').first().click(); else await p.click('[data-act=giveup]'); await p.locator('.verdict').waitFor(); all++; if (await p.getByText('Đúng rồi').count()) good++; if (all === 1) { await p.waitForTimeout(200); await p.screenshot({ path: shots ? shots + '/m-fafter.png' : undefined, fullPage: true }); assert.ok(await p.locator('.fam li').count() > 1); } await p.click('[data-act=next]'); }
@@ -124,7 +126,7 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   { const d = await db(), mine = d.filter((i) => five.includes(i.w)); assert.equal(mine.length, 35); assert.ok(mine.every((i) => i.srs.ev)); assert.equal(mine.filter((i) => i.pic.startsWith('data:image/jpeg')).length, 5); }
   for (const w of five) { await p.goto(url + '#so-tu'); await p.fill('#find', w); await p.locator('.list button').filter({ has: p.locator(`b:text-is("${w}")`) }).click(); await p.click('[data-act=delete]'); }
   await p.fill('#find', '');
-  await p.goto(url + '#on-tap'); await p.click('[data-act=endstudy]'); await p.click('[data-act=studyflag]'); await p.click('[data-act=show]'); await p.click('[data-g="3"]');
+  await p.goto(url + '#on-tap'); if (await p.locator('[data-act=endstudy]').count()) await p.click('[data-act=endstudy]'); await p.click('[data-act=studyflag]'); await p.click('[data-act=show]'); await p.click('[data-g="3"]');
   // Chiều ngược sau một ngày
   await p.click('[data-act=endstudy]').catch(() => {}); await p.evaluate(() => __skip(864e5)); await p.reload(); await p.click('[data-act=study]');
   for (let i = 0; i < 12 && !(await p.locator('#typed').count()); i++) { await p.click('[data-act=show]'); await p.click('[data-g="4"]'); }

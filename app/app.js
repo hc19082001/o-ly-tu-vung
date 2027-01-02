@@ -387,8 +387,8 @@ function hubView() {
   const pool = L.weakest(list(), Infinity, Date.now()), n = pool.length, nf = L.fresh(list()).length, lv = nf ? 'own' : LEVELS[S.settings.level] ? S.settings.level : 'B1', b = S.settings.best?.['match' + Math.min(6, n)];
   const nfam = list().filter((i) => i.f.length && L.meaning(i)).length;
   const play = (m, t) => `<button class="main" data-act="drill" data-m="${m}">${t}</button>`, nc = pool.filter((i) => L.clozes(i).length).length, ns = pool.filter((i) => L.spellable(i.w)).length;
-  return `<div class="col" style="gap:20px"><h1 class="desk">Luyện tập</h1><div class="games ${nfam ? 'g3' : ''}">${card('Học từ mới', `Mỗi bài 5 từ. Cách học: ${WAY[wayOf()][0].toLowerCase()}, mức ${HARD[hardOf()][0].toLowerCase()}. Học xong, từ vào lịch ôn.`, `${nf ? `<button class="main" data-act="lesson">Học ${Math.min(5, nf)} từ trong sổ</button>` : ''}<button class="${nf ? '' : 'main'}" data-act="level" data-l="${lv}">Chọn từ và cách học</button>`, nf ? `<p class="soft">Sổ của bạn có ${nf} từ chưa học.</p>` : '')}
-    ${n < 4 ? card('Kiểm tra từ cũ', `Cần ít nhất 4 từ đã học và khác nghĩa nhau. Bạn đang có ${n} từ.`, '<a class="btn" href="#on-tap">Đi ôn tập</a>') : card('Kiểm tra từ cũ', 'Trộn trắc nghiệm, nghe, điền câu và tự gõ. Chấm điểm ở cuối bài.', `${play('test', `Kiểm tra ${Math.min(10, n)} câu`)}${n > 10 ? `<button data-act="drill" data-m="test" data-n="20">${Math.min(20, n)} câu</button>` : ''}`)}${nfam ? card('Kiểm tra họ từ', 'Chọn dạng từ điền vào câu, chọn theo nghĩa, nhận biết từ loại và tự viết dạng từ.', `${play('fam', 'Kiểm tra họ từ')}${nfam > 5 ? '<button data-act="drill" data-m="fam" data-n="20">20 câu</button>' : ''}`, `<p class="soft">${nfam} từ trong sổ có họ từ, gồm cả từ chưa học.</p>`) : ''}</div>
+  return `<div class="col" style="gap:20px"><h1 class="desk">Luyện tập</h1><div class="games g3">${card('Học từ mới', `Mỗi bài 5 từ. Cách học: ${WAY[wayOf()][0].toLowerCase()}, mức ${HARD[hardOf()][0].toLowerCase()}. Học xong, từ vào lịch ôn.`, `${nf ? `<button class="main" data-act="lesson">Học ${Math.min(5, nf)} từ trong sổ</button>` : ''}<button class="${nf ? '' : 'main'}" data-act="level" data-l="${lv}">Chọn từ và cách học</button>`, nf ? `<p class="soft">Sổ của bạn có ${nf} từ chưa học.</p>` : '')}
+    ${n < 4 ? card('Kiểm tra từ cũ', `Cần ít nhất 4 từ đã học và khác nghĩa nhau. Bạn đang có ${n} từ.`, '<a class="btn" href="#on-tap">Đi ôn tập</a>') : card('Kiểm tra từ cũ', 'Trộn trắc nghiệm, nghe, điền câu và tự gõ. Chấm điểm ở cuối bài.', `${play('test', `Kiểm tra ${Math.min(10, n)} câu`)}${n > 10 ? `<button data-act="drill" data-m="test" data-n="20">${Math.min(20, n)} câu</button>` : ''}`)}${nfam ? card('Kiểm tra họ từ', 'Chọn dạng từ điền vào câu, chọn theo nghĩa, nhận biết từ loại và tự viết dạng từ.', `${play('fam', 'Kiểm tra họ từ')}${nfam > 5 ? '<button data-act="drill" data-m="fam" data-n="20">20 câu</button>' : ''}`, `<p class="soft">${nfam} từ trong sổ có họ từ, gồm cả từ chưa học.</p>`) : card('Kiểm tra họ từ', 'Chưa dùng được vì sổ chưa có từ nào có họ từ. Hãy thêm những từ như decide, achieve, environment.', '<a class="btn" href="#them-tu">Thêm từ</a>')}</div>
     ${n < 4 ? '' : `<h2 class="desk">Game</h2><div class="games g3">${card('Nối từ với nghĩa', `Ghép ${Math.min(6, n)} cặp nhanh nhất có thể.`, '<button class="main" data-act="match">Chơi nối từ</button>', b ? `<p class="soft">Kỷ lục: ${sec(b)}</p>` : '')}${card('Trắc nghiệm', 'Mỗi câu 4 đáp án, hỏi xen kẽ hai chiều.', play('quiz', 'Chơi trắc nghiệm'))}${card('Nghe và gõ', 'Nghe phát âm rồi gõ lại từ.', play('listen', 'Chơi nghe và gõ'))}${nc ? card('Điền từ vào câu', 'Điền từ còn thiếu trong câu ví dụ.', play('cloze', 'Chơi điền từ')) : ''}${ns ? card('Xếp chữ cái', 'Xếp các chữ cái bị xáo trộn thành từ.', play('spell', 'Chơi xếp chữ')) : ''}</div><p class="desk"><span class="soft">Kiểm tra và game ưu tiên từ bạn sắp quên và hay sai. Lịch ôn không thay đổi, từ sai được đưa vào mục ôn lại.</span></p>`}</div>`;
 }
 const chip = (act, v, on, text, title = '') => `<button data-act="${act}" data-l="${v}" aria-pressed="${on}" class="${on ? 'on' : ''}" title="${esc(title)}">${text}</button>`;
@@ -476,13 +476,15 @@ function render() {
   if ($('#pics')) mountPicker($('#pics'), { get: () => add.pic, set: (x, b = null) => { add.pic = x; add.by = b; }, ctx: () => ({ word: add.rec.w, senses: picked().map((i) => add.rec.s[i]), family: (add.rec.f ?? []).map((f) => f[0]) }) });
   document.querySelectorAll('nav a').forEach((a) => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
-function bar() { $('#status').textContent = S.state.error; }
+let newer = false; // máy chủ đã có bản app mới hơn
+function bar() { const s = $('#status'); s.textContent = S.state.error; if (!S.state.error && newer) s.innerHTML = 'App có bản mới. <button class="link" style="color:inherit" data-act="reload">Tải lại</button>'; }
 async function exportFile() {
   const text = L.backup(list(), S.settings, Date.now()), d = new Date(), name = `o-ly-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
   if (self.claude) { const dl = await claude.use('downloads').catch(() => null); if (!dl) return toast('Không tải được file ở đây. Hãy dùng nút sao chép.'); return dl.save({ filename: name, data: text }).then(() => toast('Đã tạo file sao lưu.'), () => toast('Chưa lưu file sao lưu.')); }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
 }
 const ACT = {
+  reload: () => location.reload(),
   say: (b) => say(b.dataset.w, b.dataset.id === '*' ? draftRec : S.items.get(b.dataset.id)),
   look: (b) => { if (dlg.open) dlg.close(); look(b.dataset.w); },
   study: () => begin(null), studyflag: () => begin(list().filter((i) => i.flag).map((i) => i.id)),
@@ -571,4 +573,12 @@ hot?.snapshot?.(() => ({ add: add.busy ? { q: add.q } : add }));
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 self.speechSynthesis?.getVoices();
 setInterval(() => { if (calm() && route() === 'on-tap' && loaded) render(); }, 60000);
+// Thẻ trình duyệt mở lâu: khi quay lại thì hỏi máy chủ xem app đã có bản mới chưa
+let tag, asked = 0;
+async function fresher() {
+  if (self.claude || Date.now() - asked < 60000) return; asked = Date.now();
+  const r = await fetch('app.js', { method: 'HEAD', cache: 'no-store' }).catch(() => null), now = r?.ok && (r.headers.get('etag') ?? r.headers.get('last-modified')); if (!now) return;
+  if (tag && now !== tag) { newer = true; bar(); } else tag = now;
+}
+fresher(); document.addEventListener('visibilitychange', () => { if (!document.hidden) fresher(); }); setInterval(fresher, 600000);
 if (!self.claude && 'serviceWorker' in navigator && self.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
