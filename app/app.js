@@ -543,6 +543,15 @@ const inApp = () => matchMedia('(display-mode: standalone)').matches || navigato
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; if (route() === 'cai-dat' && !incoming) render(); });
 addEventListener('appinstalled', () => { installer = null; toast('Đã cài ứng dụng Ô Ly.'); if (route() === 'cai-dat' && !incoming) render(); });
+// Giao diện sáng/tối: chọn riêng cho từng máy, không đồng bộ. index.html đặt sớm để không nháy màu khi mở app
+const hostLook = self.claude ? document.documentElement.dataset.theme : undefined, darkOS = matchMedia('(prefers-color-scheme: dark)');
+let theme = 'auto'; try { theme = localStorage.getItem('oly-look') ?? 'auto'; } catch { /* không cho lưu thì theo máy */ }
+function paint() {
+  const r = document.documentElement, t = theme === 'light' || theme === 'dark' ? theme : hostLook; if (t) r.dataset.theme = t; else delete r.dataset.theme;
+  const m = $('meta[name=theme-color]'); if (m) m.content = (t ? t === 'dark' : darkOS.matches) ? '#170d2b' : '#43277f';
+}
+function setLook(v) { theme = v; try { if (v === 'auto') localStorage.removeItem('oly-look'); else localStorage.setItem('oly-look', v); } catch { /* chỉ giữ tới khi đóng trang */ } paint(); }
+if (theme !== 'auto' || !self.claude) paint(); darkOS.addEventListener('change', () => { if (theme === 'auto' && !self.claude) paint(); });
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'vừa xong' : m < 60 ? m + ' phút trước' : new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }); };
 const syncLine = () => Y.state.busy ? 'Đang đồng bộ…' : Y.state.error ? `<span class="red">${esc(Y.state.error)}</span>` : Y.state.last ? `Đồng bộ lần cuối: ${ago(Y.state.last)}.` : 'Chưa đồng bộ lần nào.';
 function syncView() {
@@ -570,6 +579,7 @@ function setView() {
   const s = S.settings, sel = (id, v, o) => `<select id="${id}">${o.map(([a, t]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`, chk = (id, v) => `<input type="checkbox" id="${id}" ${v ? 'checked' : ''}>`;
   const where = { cloud: 'Sổ từ được lưu trong tài khoản claude.ai của bạn và đồng bộ giữa các thiết bị.', local: Y.state.on ? 'Sổ từ lưu trong trình duyệt này và đồng bộ qua kho GitHub của bạn.' : 'Sổ từ chỉ lưu trong trình duyệt này. Xóa dữ liệu trình duyệt là mất, hãy sao lưu thường xuyên.', none: 'Trình duyệt này không lưu được dữ liệu.', lost: 'Đang mất kết nối với nơi lưu trữ.' }[S.state.mode];
   return `<div class="two"><div class="col"><h1 class="desk">Cài đặt</h1><section class="plain">
+    <div class="set"><label for="s-look">Giao diện<span class="soft small">Chọn riêng cho từng máy</span></label>${sel('s-look', theme, [['auto', 'Theo máy'], ['light', 'Sáng'], ['dark', 'Tối']])}</div>
     <div class="set"><label for="s-new">Từ mới mỗi ngày</label>${sel('s-new', s.newPerDay, [0, 5, 10, 15, 20, 30, 50].map((n) => [n, n]))}</div>
     <div class="set"><label for="s-rev">Học cả chiều Việt → Anh<span class="soft small">Bắt đầu khi đã thuộc chiều Anh → Việt</span></label>${chk('s-rev', s.reverse)}</div>
     <div class="set"><label for="s-ret">Mức nhớ mong muốn<span class="soft small">Cao hơn thì phải ôn nhiều hơn</span></label>${sel('s-ret', s.retention, [[0.8, '80%'], [0.85, '85%'], [0.9, '90%'], [0.95, '95%']])}</div>
@@ -679,7 +689,7 @@ document.addEventListener('input', async (e) => {
 });
 const SET = { 's-new': (t) => ({ newPerDay: +t.value }), 's-rev': (t) => ({ reverse: t.checked }), 's-ret': (t) => ({ retention: +t.value }), 's-acc': (t) => ({ accent: t.value }), 's-auto': (t) => ({ autoplay: t.checked }) };
 document.addEventListener('change', async (e) => {
-  const t = e.target; if (SET[t.id]) S.configure(SET[t.id](t));
+  const t = e.target; if (t.id === 's-look') setLook(t.value); if (SET[t.id]) S.configure(SET[t.id](t));
   if (t.id === 'pic-file') { ownPic(t.files[0]); t.value = ''; }
   if (t.name === 'sense' && picker && !picker.q) loadPics();
   if (t.id === 'sort') { sort = t.value; $('#rows').innerHTML = rows(); }
