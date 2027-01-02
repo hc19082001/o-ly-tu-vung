@@ -104,6 +104,15 @@ test('dạng câu khi ôn thẻ đến hạn', () => {
   assert.equal(L.reviewAsk('card', 'auto', a, 'ev', its), null); assert.equal(L.reviewAsk('pick', 'auto', a, 've', its), null); // chưa học chiều này
   for (const k of ['pick', 'type', 'listen', 'cloze', 'spell']) assert.equal(L.reviewAsk(k, 'auto', a, 'ev', its).k, k);
   assert.equal(L.reviewAsk('cloze', 'auto', ox, 'ev', its).k, 'type'); assert.equal(L.reviewAsk('spell', 'auto', ox, 'ev', its).k, 'type'); assert.equal(L.reviewAsk('pick', 'auto', a, 'ev', [a]).k, 'type');
-  const kinds = (lv, c) => { const it = c ? { ...a, srs: { ev: { ...a.srs.ev, ...c } } } : a; return [...new Set(Array.from({ length: 80 }, () => L.reviewAsk('mix', lv, it, 'ev', its).k))].sort().join(); };
-  assert.equal(kinds('auto'), 'hear,pick'); assert.equal(kinds('auto', { state: 2, stability: 10 }), 'cloze,pick,spell'); assert.equal(kinds('auto', { state: 2, stability: 40 }), 'cloze,listen,type'); assert.equal(kinds('hard'), 'cloze,listen,type');
+  const kinds = (lv, c) => { const it = c ? { ...a, srs: { ev: { ...a.srs.ev, ...c } } } : a; return [...new Set(Array.from({ length: 80 }, () => L.reviewAsk('mix', lv, it, 'ev', its)?.k ?? 'card'))].sort().join(); };
+  assert.equal(kinds('auto'), 'card,hear,pick'); assert.equal(kinds('auto', { state: 2, stability: 10 }), 'card,cloze,pick,spell'); assert.equal(kinds('auto', { state: 2, stability: 40 }), 'card,cloze,listen,type'); assert.equal(kinds('hard'), 'card,cloze,listen,type');
+});
+test('xáo trộn cách học', () => {
+  const mk = (pic) => ['apple', 'river', 'house', 'tree', 'stone'].map((w, i) => word(w, 'nghĩa ' + i, { pic: pic ? 'm-' + w : '' })), seen = new Set();
+  for (let n = 0; n < 40; n++) {
+    assert.equal(new Set(Object.values(L.deal(mk(true)))).size, 5); // 5 từ, 5 cách khác nhau
+    const f = mk(false), d = L.deal(f); assert.ok(!Object.values(d).includes('picture')); assert.equal(new Set(Object.values(d)).size, 4); seen.add(JSON.stringify(d));
+    const q = L.lesson(f, [], Math.random, d, 'hard'); for (const w of f) assert.equal(q.some((x) => x.id === w.id && x.k === 'flash'), d[w.id] === 'cards');
+  }
+  assert.ok(seen.size > 20); assert.notEqual(L.deal([word('ox', 'bò', { x: [] })]).ox, 'context');
 });

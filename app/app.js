@@ -100,8 +100,8 @@ async function ownPic(file) {
 
 /* ---------- Ôn tập ---------- */
 let study = null; // {only, cur:{id,dir}, q, shown, typed, verdict, put, done, undo}; q: dạng câu, null là flashcard
-const REVIEW = { card: ['Flashcard', 'Lật thẻ rồi tự đánh giá.'], mix: ['Trộn', 'Đổi dạng câu liên tục theo độ khó bạn chọn.'], pick: ['Trắc nghiệm', 'Chọn đáp án đúng trong bốn đáp án.'], type: ['Gõ từ', 'Xem nghĩa rồi gõ từ tiếng Anh.'], listen: ['Nghe', 'Nghe phát âm rồi gõ lại từ.'], cloze: ['Điền câu', 'Điền từ còn thiếu vào câu ví dụ.'], spell: ['Xếp chữ', 'Xếp các chữ cái thành từ.'] };
-const RLEVEL = { auto: ['Tự động', 'từ càng nhớ lâu thì câu càng khó'], easy: ['Dễ', 'trắc nghiệm, nghe và chọn'], mid: ['Vừa', 'trắc nghiệm, xếp chữ, điền câu'], hard: ['Khó', 'gõ từ, nghe và gõ, điền câu'] };
+const REVIEW = { card: ['Flashcard', 'Lật thẻ rồi tự đánh giá.'], mix: ['Xáo trộn', 'Mỗi thẻ một cách ôn ngẫu nhiên, theo độ khó bạn chọn.'], pick: ['Trắc nghiệm', 'Chọn đáp án đúng trong bốn đáp án.'], type: ['Gõ từ', 'Xem nghĩa rồi gõ từ tiếng Anh.'], listen: ['Nghe', 'Nghe phát âm rồi gõ lại từ.'], cloze: ['Điền câu', 'Điền từ còn thiếu vào câu ví dụ.'], spell: ['Xếp chữ', 'Xếp các chữ cái thành từ.'] };
+const RLEVEL = { auto: ['Tự động', 'từ càng nhớ lâu thì câu càng khó'], easy: ['Dễ', 'flashcard, trắc nghiệm, nghe và chọn'], mid: ['Vừa', 'flashcard, trắc nghiệm, xếp chữ, điền câu'], hard: ['Khó', 'flashcard, gõ từ, nghe và gõ, điền câu'] };
 const reviewOf = () => REVIEW[S.settings.review] ? S.settings.review : 'card', rlevelOf = () => RLEVEL[S.settings.rlevel] ? S.settings.rlevel : 'auto';
 const reviewPick = () => `<div class="col" style="gap:8px"><b>Cách ôn</b><div class="chips" role="group" aria-label="Cách ôn">${Object.entries(REVIEW).map(([k, v]) => chip('review', k, k === reviewOf(), v[0])).join('')}</div><p class="soft">${REVIEW[reviewOf()][1]}${reviewOf() === 'card' ? '' : ' Từ mới vẫn học bằng flashcard trước.'}</p></div>${reviewOf() === 'mix' ? `<div class="col" style="gap:8px"><b>Độ khó</b><div class="chips" role="group" aria-label="Độ khó">${Object.entries(RLEVEL).map(([k, v]) => chip('rlevel', k, k === rlevelOf(), v[0])).join('')}</div><p class="soft">${RLEVEL[rlevelOf()][0]}: ${RLEVEL[rlevelOf()][1]}.</p></div>` : ''}`;
 const setCard = (cur) => Object.assign(study, { cur, shown: false, typed: '', verdict: '', pick: null, put: [], q: cur ? L.reviewAsk(reviewOf(), rlevelOf(), S.items.get(cur.id), cur.dir, list()) : null });
@@ -281,7 +281,7 @@ function startMatch() {
   render(); clearInterval(tick); tick = setInterval(() => { const c = $('#clock'); if (c && !game?.end) c.textContent = sec(Date.now() - game.at); else clearInterval(tick); }, 100);
 }
 const LEVELS = { A1: 'mới bắt đầu', A2: 'cơ bản', B1: 'trung cấp', B2: 'trung cấp trên', C1: 'cao cấp', C2: 'thành thạo' };
-const WAY = { steps: ['Từng bước', 'Xem nghĩa, chọn nghĩa rồi luyện dần.'], cards: ['Flashcard', 'Lật thẻ và tự đánh giá đã nhớ hay chưa.'], context: ['Qua câu', 'Đoán nghĩa từ trong câu trước khi xem đáp án.'], sound: ['Nghe trước', 'Nghe phát âm, nhận ra từ rồi mới xem nghĩa.'], picture: ['Qua hình', 'Nhìn hình để nhớ từ. Từ chưa có hình sẽ được tự gắn hình, đổi được trong Sổ từ.'] };
+const WAY = { shuffle: ['Xáo trộn', 'Hệ thống chọn ngẫu nhiên cách học cho từng từ trong bài.'], steps: ['Từng bước', 'Xem nghĩa, chọn nghĩa rồi luyện dần.'], cards: ['Flashcard', 'Lật thẻ và tự đánh giá đã nhớ hay chưa.'], context: ['Qua câu', 'Đoán nghĩa từ trong câu trước khi xem đáp án.'], sound: ['Nghe trước', 'Nghe phát âm, nhận ra từ rồi mới xem nghĩa.'], picture: ['Qua hình', 'Nhìn hình để nhớ từ. Từ chưa có hình sẽ được tự gắn hình, đổi được trong Sổ từ.'] };
 const HARD = { easy: ['Dễ', 'nhận ra từ'], mid: ['Vừa', 'nhớ lại có gợi ý'], hard: ['Khó', 'tự viết ra từ'] };
 const wayOf = () => WAY[S.settings.way] ? S.settings.way : 'steps', hardOf = () => HARD[S.settings.hard] ? S.settings.hard : 'mid';
 const NAMES = { quiz: 'Trắc nghiệm', listen: 'Nghe và gõ', cloze: 'Điền từ vào câu', spell: 'Xếp chữ cái', test: 'Bài kiểm tra', learn: 'Học từ mới' };
@@ -301,7 +301,7 @@ async function startLesson(words) {
     }));
     if (game !== g) return;
   }
-  game = { type: 'drill', mode: 'learn', words: words.map((w) => w.id), qs: L.lesson(words, list(), Math.random, way, hardOf()), k: 0, wrong: new Set(), miss: {} }; ready();
+  game = { type: 'drill', mode: 'learn', words: words.map((w) => w.id), qs: L.lesson(words, list(), Math.random, way === 'shuffle' ? L.deal(words) : way, hardOf()), k: 0, wrong: new Set(), miss: {} }; ready();
 }
 function ready() { // vào một câu mới
   while (game.qs[game.k] && !S.items.get(game.qs[game.k].id)) game.k++;

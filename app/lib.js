@@ -166,8 +166,17 @@ export const WAYS = {
   sound: { easy: ['hear'], mid: ['listen'], hard: ['listen', 'type'] },
   picture: { easy: ['picture'], mid: ['picture', 'spell'], hard: ['picture', 'type'] },
 };
-export function lesson(fresh, items, rnd = Math.random, way = 'steps', hard = 'mid') {
-  const pool = [...fresh, ...items], out = [];
+// Xáo trộn: chia ngẫu nhiên cách học cho từng từ, dùng hết các cách rồi mới lặp lại. Chỉ chọn "qua hình" khi từ đã có hình.
+export function deal(fresh, rnd = Math.random) {
+  const fits = { picture: (w) => !!w.pic, context: (w) => w.x.some((x) => blank(x[0], w.w)) }; let deck = [];
+  return Object.fromEntries(shuffle(fresh, rnd).map((w) => {
+    const ok = (k) => !fits[k] || fits[k](w); if (!deck.some(ok)) deck = [...deck, ...shuffle(Object.keys(WAYS), rnd)];
+    return [w.id, deck.splice(deck.findIndex(ok), 1)[0]];
+  }));
+}
+// ways: một cách cho cả bài, hoặc { id: cách } cho từng từ
+export function lesson(fresh, items, rnd = Math.random, ways = 'steps', hard = 'mid') {
+  const pool = [...fresh, ...items], out = [], wayOf = (w) => typeof ways === 'string' ? ways : ways[w.id];
   const make = (k, w, o = {}) => { // trả về null khi từ không hợp dạng câu này
     if (k === 'flash' || k === 'turn') return { k: 'flash', id: w.id, dir: k === 'turn' ? 've' : 'ev' };
     if (k === 'spell' || k === 'cloze') return CAN[k](w) ? ask(k, w, rnd) : null;
@@ -180,19 +189,19 @@ export function lesson(fresh, items, rnd = Math.random, way = 'steps', hard = 'm
   const add = (k, w, o) => { const q = make(k, w, o); if (q) out.push(q); return !!q; };
   for (let i = 0; i < fresh.length; i += 2) {
     const two = fresh.slice(i, i + 2);
-    for (const w of two) { if (way === 'cards') { add('flash', w); continue; } if (way === 'context') add('guess', w, { free: true }); if (way === 'sound') add('hear', w, { free: true }); add('intro', w); }
-    if (way !== 'cards') for (const w of two) add('pick', w);
+    for (const w of two) { const way = wayOf(w); if (way === 'cards') { add('flash', w); continue; } if (way === 'context') add('guess', w, { free: true }); if (way === 'sound') add('hear', w, { free: true }); add('intro', w); }
+    for (const w of two) if (wayOf(w) !== 'cards') add('pick', w);
   }
-  for (const k of WAYS[way][hard]) for (const w of shuffle(fresh, rnd)) if (!add(k, w) && k === 'cloze' && !WAYS[way][hard].includes('type')) add('type', w);
+  for (let r = 0; r < 4; r++) for (const w of shuffle(fresh, rnd)) { const ks = WAYS[wayOf(w)][hard], k = ks[r]; if (k && !add(k, w) && k === 'cloze' && !ks.includes('type')) add('type', w); }
   return out;
 }
 // Dạng câu cho một thẻ đến hạn ở trang Ôn tập. null: dùng flashcard (từ chưa học lần nào luôn là flashcard).
-const MIX = { easy: ['pick', 'hear'], mid: ['pick', 'spell', 'cloze'], hard: ['type', 'listen', 'cloze'] };
+const MIX = { easy: ['card', 'pick', 'hear'], mid: ['card', 'pick', 'spell', 'cloze'], hard: ['card', 'type', 'listen', 'cloze'] };
 export const strength = (c) => c.state !== 2 || c.stability < 4 ? 'easy' : c.stability < 21 ? 'mid' : 'hard';
 export function reviewAsk(way, level, it, dir, items, rnd = Math.random) {
   const c = it.srs[dir]; if (!c || way === 'card') return null;
   const can = (k) => (CAN[k] ?? (() => true))(it);
-  let k = way === 'mix' ? shuffle(MIX[MIX[level] ? level : strength(c)].filter(can), rnd)[0] : way; if (!can(k)) k = 'type';
+  let k = way === 'mix' ? shuffle(MIX[MIX[level] ? level : strength(c)].filter(can), rnd)[0] : way; if (k === 'card') return null; if (!can(k)) k = 'type';
   if (k !== 'pick' && k !== 'hear') return ask(k, it, rnd);
   const options = choices(it, items, rnd); return options.length < 2 ? ask('type', it, rnd) : { k, id: it.id, dir, options };
 }
