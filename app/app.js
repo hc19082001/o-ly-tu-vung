@@ -52,12 +52,14 @@ const famHtml = (f) => f.length ? `<div class="col" style="gap:8px"><b>Họ từ
 const ipaHtml = (r) => { const a = r.us, b = r.uk; return a && b && a !== b ? `<span class="ipa">Mỹ ${esc(a)}</span> <span class="ipa">Anh ${esc(b)}</span>` : a || b ? `<span class="ipa">${esc(a || b)}</span>` : ''; };
 
 /* ---------- Hình minh họa ---------- */
-const picHtml = (ref, by) => ref ? `<figure><img class="pic" data-pic="${esc(ref)}" alt="Hình minh họa">${by ? `<figcaption><a href="${esc(by[2])}" target="_blank" rel="noopener">${esc(by[0])}, ${esc(by[1])}</a></figcaption>` : ''}</figure>` : '';
+// Không ghi nguồn cạnh hình vì từ khóa tìm ảnh làm lộ đáp án; nguồn nằm ở phần sửa thẻ
+const picHtml = (ref) => ref ? `<button type="button" class="zoom" data-act="zoom" aria-label="Phóng to hình minh họa"><img class="pic" data-pic="${esc(ref)}" alt="Hình minh họa"></button>` : '';
+const drawBy = () => { const el = $('#pic-by', picker.el), by = picker.get() && picker.by(); el.innerHTML = by ? `Nguồn hình đang chọn: <a href="${esc(by[2])}" target="_blank" rel="noopener">${esc(by[0])}, ${esc(by[1])}</a>` : ''; };
 let picker = null; // {el, ctx(), get(), set(ref), q, n}
 function mountPicker(el, o) {
   picker = { el, q: '', n: 0, ...o };
   el.innerHTML = `<b>Hình minh họa</b><p class="soft small">Bấm vào một hình để gắn vào thẻ, bấm lại để bỏ.</p><div class="pics" role="group" aria-label="Hình gợi ý"></div><div class="row"><button type="button" data-act="morepic" hidden>Xem thêm hình</button></div>
-    <div class="row"><input class="grow" style="width:auto" id="pic-q" placeholder="Tìm bằng tiếng Anh hoặc dán link ảnh" aria-label="Tìm hình bằng tiếng Anh hoặc dán link ảnh" autocomplete="off" autocapitalize="off" lang="en"><button type="button" data-act="ownpic">Dùng ảnh của bạn</button><input type="file" id="pic-file" accept="image/*" hidden></div><p id="pic-msg" role="status"></p>
+    <div class="row"><input class="grow" style="width:auto" id="pic-q" placeholder="Tìm bằng tiếng Anh hoặc dán link ảnh" aria-label="Tìm hình bằng tiếng Anh hoặc dán link ảnh" autocomplete="off" autocapitalize="off" lang="en"><button type="button" data-act="ownpic">Dùng ảnh của bạn</button><input type="file" id="pic-file" accept="image/*" hidden></div><p id="pic-msg" role="status"></p><p class="soft small" id="pic-by"></p>
     <div class="row" id="hints"></div>${self.claude ? '' : '<b>Ảnh trên mạng</b><div class="chips" role="group" aria-label="Kiểu ảnh">' + Object.entries(W.STYLES).map(([k, v]) => `<button type="button" data-act="picstyle" data-v="${k}" class="${k === 'all' ? 'on' : ''}" aria-pressed="${k === 'all'}">${v}</button>`).join('') + '</div><div class="pics photos" role="group" aria-label="Ảnh chụp"></div><div class="row"><button type="button" data-act="morephoto" hidden>Xem thêm ảnh</button></div>'}
     <p class="soft small">${self.claude ? 'Cần ảnh chụp thật' : 'Chưa ưng ý'}: <a id="pic-web" target="_blank" rel="noopener">tìm trên Google Hình ảnh</a>, sao chép ảnh${self.claude ? '' : ' hoặc link ảnh'} rồi dán vào trang này.</p>`;
   loadPics();
@@ -78,6 +80,7 @@ async function hintChips(k, n, ctx) {
   const t = base ? [...(self.claude ? [] : P.hints(base, ctx.senses ?? []).map((x) => base + ' ' + x)), ...new Set([...(ctx.family ?? []).slice(0, 3), ...syn.slice(0, 3)])].filter((x) => x !== base) : []; h.innerHTML = t.length ? `<span class="soft small">Tìm theo nghĩa và từ gần nghĩa:</span>${t.map((x) => `<button type="button" class="hintq" data-act="hintq" data-q="${esc(x)}" lang="en">${esc(x)}</button>`).join('')}` : '';
 }
 async function loadPics() {
+  drawBy();
   const k = picker, n = ++k.n, box = $('.pics', k.el), ctx = k.ctx();
   $('#pic-web', k.el).href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(k.q || ctx.word);
   const base = ctx.word; hintChips(k, n, ctx);
@@ -166,13 +169,13 @@ function studyView() {
   if (!study.shown && study.q) body = askView(study, study.q, it);
   else if (!study.shown) body = ve
     ? `<div class="col">${it.s.map((s) => `<div class="sense"><div class="row"><span class="v">${esc(s.v || L.mask(s.d, it.w))}</span>${s.p ? `<span class="tag">${esc(pos(s.p))}</span>` : ''}</div>${s.v && s.d ? `<span class="d" lang="en">${esc(L.mask(s.d, it.w))}</span>` : ''}</div>`).join('')}</div>
-      ${picHtml(it.pic, it.by)}<form class="foot col" data-form="answer"><label for="typed">Gõ từ tiếng Anh</label><input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en"><button class="main">Kiểm tra</button></form>`
+      ${picHtml(it.pic)}<form class="foot col" data-form="answer"><label for="typed">Gõ từ tiếng Anh</label><input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en"><button class="main">Kiểm tra</button></form>`
     : `<div class="col" style="margin:auto 0"><div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div></div><div class="foot"><button class="main" style="width:100%" data-act="show">Xem nghĩa</button></div>`;
   else {
     const p = L.preview(it, cur.dir, Date.now(), S.settings), hint = !study.verdict || study.verdict === 'right' ? 3 : study.verdict === 'near' && !ve ? 2 : 1, did = { pick: 'chọn', hear: 'chọn', spell: 'xếp' }[study.q?.k] ?? 'gõ';
     const say1 = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${esc(study.typed.trim())}”`, wrong: `Chưa đúng, bạn ${did} “${esc(study.typed.trim())}”`, blank: 'Đáp án' }[study.verdict];
     body = `${say1 ? `<p class="verdict ${study.verdict === 'right' ? '' : 'red'}">${say1}</p>` : ''}<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>
-      <div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 3))}${it.note ? `<p>${esc(it.note)}</p>` : ''}${famStudy(it.f)}
+      <div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic)}</div>${exHtml(it.x.slice(0, 3))}${it.note ? `<p>${esc(it.note)}</p>` : ''}${famStudy(it.f)}
       <div class="foot rates">${['Quên', 'Khó', 'Được', 'Dễ'].map((t, i) => `<button class="r${i + 1} ${hint === i + 1 ? 'hint' : ''}" data-act="grade" data-g="${i + 1}">${t}<small>${p[i]}</small></button>`).join('')}</div>`;
   }
   return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${kind}, ${study.q ? { ...Object.fromEntries(Object.entries(REVIEW).map(([k, v]) => [k, v[0].toLowerCase()])), hear: 'nghe và chọn' }[study.q.k] : ve ? 'Việt → Anh' : 'Anh → Việt'}</span><span class="soft" style="margin-left:auto">Còn ${left} thẻ</span></div><div class="prog"><i style="width:${100 * study.done / (study.done + left)}%"></i></div>
@@ -250,7 +253,7 @@ function openEdit(it, isNew) {
   dlg.querySelectorAll('[data-act=delrow]').forEach((b) => { b.type = 'button'; });
   if (!dlg.open) dlg.showModal();
   let pic = it.pic, by = it.by; draft.pic = () => ({ pic, by });
-  mountPicker($('#e-pics'), { get: () => pic, set: (r, b = null) => { pic = r; by = b; }, ctx: () => ({ word: $('#e-w').value.trim(), senses: readS(), family: readF() }) });
+  mountPicker($('#e-pics'), { get: () => pic, by: () => by, set: (r, b = null) => { pic = r; by = b; }, ctx: () => ({ word: $('#e-w').value.trim(), senses: readS(), family: readF() }) });
   loadTips();
 }
 const readS = () => [...dlg.querySelectorAll('[data-row=s]')].map((r) => ({ p: $('select', r).value, v: $('input', r).value.trim(), d: $('textarea', r).value.trim(), g: r.dataset.g, i: r.dataset.i })).filter((x) => x.v || x.d);
@@ -445,16 +448,16 @@ function askView(g, q, it) {
   else if (q.k === 'fpos') body = `${root}<h2><span lang="en">${esc(q.m.w)}</span> là từ loại nào?</h2><div>${sayBtn(q.m.w)}</div>${fopts((o) => esc(pos(o)))}`;
   else if (q.k === 'ftype') body = `${root}<h2>Viết dạng ${esc(pos(q.m.p))} của <span lang="en">${esc(it.w)}</span></h2><p>Nghĩa: ${esc(q.m.v)}</p>${form('Từ cần viết')}`;
   else if (q.k === 'flash') body = !g.shown ? `<div class="col" style="margin:auto 0">${q.dir === 'ev' ? head : mean}</div><div class="foot"><button class="main" style="width:100%" data-act="flip">Lật thẻ</button></div>`
-    : `${head}<div class="withpic"><div class="col">${sensesHtml(it.s.slice(0, 2))}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 2))}<div class="foot two2b"><button class="danger" data-act="self" data-ok="">Chưa nhớ</button><button class="main" data-act="self" data-ok="1">Đã nhớ</button></div>`;
+    : `${head}<div class="withpic"><div class="col">${sensesHtml(it.s.slice(0, 2))}</div>${picHtml(it.pic)}</div>${exHtml(it.x.slice(0, 2))}<div class="foot two2b"><button class="danger" data-act="self" data-ok="">Chưa nhớ</button><button class="main" data-act="self" data-ok="1">Đã nhớ</button></div>`;
   else if (q.k === 'guess') body = `<h2>Từ tô đậm nghĩa là gì?</h2><p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${esc(q.c[1])}</span>${esc(q.c[2])}</p>${opts(true)}`;
   else if (q.k === 'hear') body = `<h2>Bạn vừa nghe từ nào?</h2>${big}${opts(false)}`;
-  else if (q.k === 'picture') body = `<h2>Hình này là từ nào?</h2><div class="bigpic">${picHtml(it.pic, it.by && done ? it.by : null)}</div>${opts(false)}`;
-  else if (q.k === 'intro') body = `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div><div class="withpic"><div class="col">${sensesHtml(it.s.slice(0, 2))}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 2))}<div class="foot"><button class="main" style="width:100%" data-act="next">Tiếp tục</button></div>`;
-  else if (q.k === 'pick') body = q.dir === 'ev' ? head + opts(true) : mean + picHtml(it.pic, it.by) + opts(false);
+  else if (q.k === 'picture') body = `<h2>Hình này là từ nào?</h2><div class="bigpic">${picHtml(it.pic)}</div>${opts(false)}`;
+  else if (q.k === 'intro') body = `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div><div class="withpic"><div class="col">${sensesHtml(it.s.slice(0, 2))}</div>${picHtml(it.pic)}</div>${exHtml(it.x.slice(0, 2))}<div class="foot"><button class="main" style="width:100%" data-act="next">Tiếp tục</button></div>`;
+  else if (q.k === 'pick') body = q.dir === 'ev' ? head + opts(true) : mean + picHtml(it.pic) + opts(false);
   else if (q.k === 'listen') body = `<h2>Nghe và gõ lại từ</h2>${big}${form('Từ bạn nghe được')}`;
-  else if (q.k === 'type') body = `${mean}${picHtml(it.pic, it.by)}${form('Gõ từ tiếng Anh')}`;
+  else if (q.k === 'type') body = `${mean}${picHtml(it.pic)}${form('Gõ từ tiếng Anh')}`;
   else if (q.k === 'cloze') body = `<p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${done ? esc(q.c[1]) : `<span aria-hidden="true">${esc(q.c[1][0])}______</span>`}</span>${esc(q.c[2])}</p><p class="soft">${esc(q.c[3])}</p>${form(`Từ còn thiếu, bắt đầu bằng chữ ${esc(q.c[1][0])}`)}`;
-  else if (q.k === 'spell') { let n = 0; const on = g.put.map((i) => q.t[i]); body = `${mean}${picHtml(it.pic, it.by)}<div class="slots" aria-label="Chữ đã xếp" lang="en">${[...it.w].map((c) => /[a-z]/i.test(c) ? `<span>${esc(on[n++] ?? '')}</span>` : `<i>${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join('')}</div>${done ? '' : `<div class="foot col"><div class="tiles">${q.t.map((c, i) => `<button data-act="tile" data-i="${i}" ${g.put.includes(i) ? 'disabled' : ''} lang="en">${esc(c)}</button>`).join('')}</div><div class="row"><button data-act="untile" ${g.put.length ? '' : 'disabled'}>Xóa chữ cuối</button><button data-act="giveup">Không nhớ</button></div></div>`}`; }
+  else if (q.k === 'spell') { let n = 0; const on = g.put.map((i) => q.t[i]); body = `${mean}${picHtml(it.pic)}<div class="slots" aria-label="Chữ đã xếp" lang="en">${[...it.w].map((c) => /[a-z]/i.test(c) ? `<span>${esc(on[n++] ?? '')}</span>` : `<i>${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join('')}</div>${done ? '' : `<div class="foot col"><div class="tiles">${q.t.map((c, i) => `<button data-act="tile" data-i="${i}" ${g.put.includes(i) ? 'disabled' : ''} lang="en">${esc(c)}</button>`).join('')}</div><div class="row"><button data-act="untile" ${g.put.length ? '' : 'disabled'}>Xóa chữ cuối</button><button data-act="giveup">Không nhớ</button></div></div>`}`; }
   return body;
 }
 function drillView() {
@@ -505,7 +508,7 @@ function render() {
   if (S.state.mode === 'loading') return;
   const r = route(); main.innerHTML = VIEWS[r](); P.fill(main);
   if (!dlg.open) picker = null;
-  if ($('#pics')) mountPicker($('#pics'), { get: () => add.pic, set: (x, b = null) => { add.pic = x; add.by = b; }, ctx: () => ({ word: add.rec.w, senses: picked().map((i) => add.rec.s[i]), family: (add.rec.f ?? []).map((f) => f[0]) }) });
+  if ($('#pics')) mountPicker($('#pics'), { get: () => add.pic, by: () => add.by, set: (x, b = null) => { add.pic = x; add.by = b; }, ctx: () => ({ word: add.rec.w, senses: picked().map((i) => add.rec.s[i]), family: (add.rec.f ?? []).map((f) => f[0]) }) });
   document.querySelectorAll('nav a').forEach((a) => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 let newer = false; // máy chủ đã có bản app mới hơn
@@ -520,14 +523,15 @@ const ACT = {
   say: (b) => say(b.dataset.w, b.dataset.id === '*' ? draftRec : S.items.get(b.dataset.id)),
   look: (b) => { if (dlg.open) dlg.close(); look(b.dataset.w); },
   study: () => begin(null), studyflag: () => begin(list().filter((i) => i.flag).map((i) => i.id)),
-  pic: (b) => { const on = picker.get() === b.dataset.ref; picker.set(on ? '' : b.dataset.ref); picker.el.querySelectorAll('[data-act=pic]').forEach((x) => x.setAttribute('aria-pressed', !on && x === b)); },
+  pic: (b) => { const on = picker.get() === b.dataset.ref; picker.set(on ? '' : b.dataset.ref); picker.el.querySelectorAll('[data-act=pic]').forEach((x) => x.setAttribute('aria-pressed', !on && x === b)); drawBy(); },
+  zoom: (b) => { const im = $('img', b); if (!im?.src) return; const z = $('#zoom'); z.innerHTML = '<button type="button" aria-label="Đóng hình"><img alt="Hình minh họa phóng to"></button>'; const i = $('img', z); i.referrerPolicy = 'no-referrer'; i.src = im.src; z.showModal(); },
   morepic: () => { picker.wide = true; picker.wideq = picker.q || picker.ctx().word; loadPics(); },
   picstyle: (b) => { picker.style = b.dataset.v; b.parentElement.querySelectorAll('button').forEach((x) => { x.setAttribute('aria-pressed', x === b); x.classList.toggle('on', x === b); }); loadPhotos(); },
   morephoto: () => loadPhotos(picker.page + 1), rephoto: () => loadPhotos(picker.page),
   hintq: (b) => { picker.q = $('#pic-q', picker.el).value = b.dataset.q; loadPics(); },
   photo: async (b) => {
     const k = picker, p = k.photos[+b.dataset.i]; b.classList.add('busy');
-    try { const d = await P.shrink(await W.blob(p)); if (picker !== k) return; k.set(d, p.by); k.el.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === b)); toast('Đã gắn ảnh vào thẻ.'); }
+    try { const d = await P.shrink(await W.blob(p)); if (picker !== k) return; k.set(d, p.by); k.el.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === b)); drawBy(); toast('Đã gắn ảnh vào thẻ.'); }
     catch { toast('Không tải được ảnh này. Hãy chọn ảnh khác.'); } finally { b.classList.remove('busy'); }
   },
   ownpic: () => $('#pic-file', picker.el).click(),
@@ -573,6 +577,8 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-ac
 document.addEventListener('submit', (e) => { e.preventDefault(); FORM[e.target.dataset.form]?.(e.target); });
 let picT;
 document.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/')); if (picker && f) { e.preventDefault(); ownPic(f); } });
+document.body.append(Object.assign(document.createElement('dialog'), { id: 'zoom', ariaLabel: 'Hình phóng to' }));
+$('#zoom').addEventListener('click', () => $('#zoom').close()); $('#zoom').addEventListener('close', () => { $('#zoom').textContent = ''; ($('#ans') ?? $('#typed'))?.focus({ preventScroll: true }); });
 dlg.addEventListener('close', () => { picker = null; dlg.textContent = ''; if ($('#pics')) render(); });
 let wordT; document.addEventListener('input', (e) => { if (e.target.id === 'e-w') { clearTimeout(wordT); wordT = setTimeout(() => { if ($('#e-w')) { loadTips(); loadPics(); } }, 500); } });
 document.addEventListener('input', async (e) => {
@@ -589,19 +595,19 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'file' && t.files[0]) { try { incoming = L.restore(await t.files[0].text(), S.items); render(); } catch (x) { toast(x.message); t.value = ''; } }
 });
 document.addEventListener('keydown', (e) => {
-  const c = !dlg.open && !e.ctrlKey && !e.metaKey && !e.altKey && live();
+  const c = !$('dialog[open]') && !e.ctrlKey && !e.metaKey && !e.altKey && live();
   if (c && c.q.k === 'spell') {
     if (e.key === 'Backspace') { e.preventDefault(); c.st.put.pop(); render(); } else if (/^[a-z]$/i.test(e.key)) { const i = c.q.t.findIndex((x, j) => x === e.key.toLowerCase() && !c.st.put.includes(j)); if (i >= 0) putLetter(i); }
     return;
   }
   if (e.target.id === 'pic-q' && e.key === 'Enter') return e.preventDefault();
-  if (dlg.open || e.ctrlKey || e.metaKey || e.altKey || route() !== 'on-tap' || !study?.cur || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if ($('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey || route() !== 'on-tap' || !study?.cur || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if (!study.shown && !study.q && study.cur.dir === 'ev' && (e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') { e.preventDefault(); show(); } else if (study.shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); grade(+e.key); }
 });
 addEventListener('hashchange', () => { if (route() !== 'game' && game?.end) game = null; render(); window.scrollTo(0, 0); if (route() === 'them-tu' && !add.busy && !add.rec) $('#q')?.focus(); });
 addEventListener('beforeunload', (e) => { if (S.pending()) e.preventDefault(); });
 // Dữ liệu từ thiết bị khác tới: chỉ vẽ lại khi người dùng không gõ, không ôn, không chơi
-const calm = () => !dlg.open && !game && !study && route() !== 'them-tu' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
+const calm = () => !$('dialog[open]') && !game && !study && route() !== 'them-tu' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
 let loaded = false;
 const boot = (d) => {
   if (d?.add) { add = d.add; draftRec = add.rec ?? null; }
