@@ -124,3 +124,8 @@ test('kiểm tra họ từ', () => {
   assert.ok(L.overlap('sự tiếp tục; kéo dài', 'sự tiếp tục')); assert.ok(!L.overlap('dứt khoát', 'một cách dứt khoát'));
   assert.deepEqual([...kinds].sort(), ['ffill', 'fmean', 'fpos', 'ftype']); assert.equal(L.famDrill([row], 2).length, 2); assert.deepEqual(L.famDrill([], 5), []);
 });
+test('cụm từ tìm ảnh', async () => {
+  const { phrases } = await import('../app/photos.js'), all = phrases('bank', ['river'], true);
+  assert.deepEqual(all.slice(0, 2), ['bank', 'bank river']); assert.ok(all.length >= 28 && new Set(all).size === all.length);
+  const drawn = phrases('bank', ['river'], true, 'drawn'), real = phrases('bank', [], true, 'real'); assert.ok(!drawn.includes('bank')); assert.ok(!real.some((x) => drawn.includes(x)));
+});

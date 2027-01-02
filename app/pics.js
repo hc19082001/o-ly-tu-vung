@@ -36,6 +36,7 @@ export const hints = (word, senses, n = 4) => { const w = new Set(tok(word).map(
 const all = async () => (prepared ??= prepare(await load('index.json')));
 let syns;
 export async function suggest(ctx, n) { const [p, s] = await Promise.all([all(), load('syn.json')]); syns ??= new Map(s.map(([w, ...r]) => [w, r])); return rank(p, { ...ctx, syn: syns.get(ctx.word.toLowerCase()) ?? [] }, n); }
+export async function synonyms(w) { const s = await load('syn.json'); syns ??= new Map(s.map(([x, ...r]) => [x, r])); return syns.get(w.toLowerCase()) ?? []; }
 export async function find(q, n) { return rank(await all(), { word: q }, n); }
 
 const urls = new Map();
