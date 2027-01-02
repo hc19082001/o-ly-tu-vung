@@ -158,12 +158,32 @@ export function drill(mode, items, n, now, rnd = Math.random) {
   const mix = ['pick', 'listen', 'cloze', 'type'];
   return shuffle(pool.slice(0, n), rnd).map((it, i) => { const k = mix[i % 4]; return k === 'pick' ? { k, id: it.id, dir: i % 8 ? 've' : 'ev', options: choices(it, pool, rnd) } : ask(k === 'cloze' && !CAN.cloze(it) ? 'type' : k, it, rnd); });
 }
-// Bài học từ mới: xem từng cặp từ rồi chọn nghĩa, sau đó xếp chữ, cuối cùng tự gõ
-export function lesson(fresh, items, rnd = Math.random) {
+// Cách học từ mới: mở đầu theo cách đã chọn, phần luyện sau đó tùy độ khó
+export const WAYS = {
+  steps: { easy: ['back'], mid: ['spell', 'type'], hard: ['spell', 'listen', 'cloze', 'type'] },
+  cards: { easy: [], mid: ['turn'], hard: ['turn', 'type'] },
+  context: { easy: ['back'], mid: ['cloze'], hard: ['cloze', 'type'] },
+  sound: { easy: ['hear'], mid: ['listen'], hard: ['listen', 'type'] },
+  picture: { easy: ['picture'], mid: ['picture', 'spell'], hard: ['picture', 'type'] },
+};
+export function lesson(fresh, items, rnd = Math.random, way = 'steps', hard = 'mid') {
   const pool = [...fresh, ...items], out = [];
-  for (let i = 0; i < fresh.length; i += 2) { const two = fresh.slice(i, i + 2); out.push(...two.map((w) => ({ k: 'intro', id: w.id }))); for (const w of two) { const options = choices(w, pool, rnd); if (options.length > 1) out.push({ k: 'pick', id: w.id, dir: 'ev', options }); } }
-  for (const w of shuffle(fresh, rnd)) if (spellable(w.w)) out.push(ask('spell', w, rnd));
-  for (const w of shuffle(fresh, rnd)) out.push(ask('type', w, rnd));
+  const make = (k, w, o = {}) => { // trả về null khi từ không hợp dạng câu này
+    if (k === 'flash' || k === 'turn') return { k: 'flash', id: w.id, dir: k === 'turn' ? 've' : 'ev' };
+    if (k === 'spell' || k === 'cloze') return CAN[k](w) ? ask(k, w, rnd) : null;
+    if (k === 'type' || k === 'listen' || k === 'intro') return { k, id: w.id };
+    const options = choices(w, pool, rnd); if (options.length < 2) return null;
+    if (k === 'guess') { const c = shuffle(w.x.map((x) => blank(x[0], w.w)).filter(Boolean), rnd)[0]; return c ? { k, id: w.id, c, options, ...o } : null; }
+    if (k === 'picture' && w.pic || k === 'hear') return { k, id: w.id, options, ...o };
+    return { k: 'pick', id: w.id, dir: k === 'pick' ? 'ev' : 've', options };
+  };
+  const add = (k, w, o) => { const q = make(k, w, o); if (q) out.push(q); return !!q; };
+  for (let i = 0; i < fresh.length; i += 2) {
+    const two = fresh.slice(i, i + 2);
+    for (const w of two) { if (way === 'cards') { add('flash', w); continue; } if (way === 'context') add('guess', w, { free: true }); if (way === 'sound') add('hear', w, { free: true }); add('intro', w); }
+    if (way !== 'cards') for (const w of two) add('pick', w);
+  }
+  for (const k of WAYS[way][hard]) for (const w of shuffle(fresh, rnd)) if (!add(k, w) && k === 'cloze' && !WAYS[way][hard].includes('type')) add('type', w);
   return out;
 }
 export const fresh = (items) => items.filter((i) => !i.srs.ev && !i.srs.ve && meaning(i)).sort((a, b) => a.at - b.at);

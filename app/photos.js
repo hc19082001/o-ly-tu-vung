@@ -14,13 +14,20 @@ export function parse(d, plain = text) {
 const EXTRA = { n: ['photo', 'example', 'illustration', 'real life', 'close up', 'cartoon', 'drawing', 'clipart', 'scene', 'picture', 'art', 'vector'], o: ['person', 'people', 'photo', 'illustration', 'cartoon', 'situation', 'concept', 'example', 'scene', 'drawing', 'clipart', 'picture'] };
 export const phrases = (q, hints = [], noun = true) => [...new Set([q, ...hints.map((h) => q + ' ' + h), ...EXTRA[noun ? 'n' : 'o'].map((x) => q + ' ' + x)])];
 const bingUrl = (q, i) => `https://tse${i % 4 + 1}.mm.bing.net/th?` + new URLSearchParams({ q, w: 320, h: 240, c: 7, rs: 1, mkt: 'en-US', cc: 'US', setlang: 'en' });
+const bingBy = (x) => ['Ảnh tìm trên Bing', x, 'https://www.bing.com/images/search?' + new URLSearchParams({ q: x })];
 const SIZE = 9;
 async function bing(q, page, hints, noun) {
   if (RUDE.test(q)) return [];
   const qs = phrases(q, hints, noun).slice(page * SIZE, (page + 1) * SIZE), seen = new Set(); let down = 0;
   const got = await Promise.all(qs.map(async (x, i) => { try { const r = await fetch(bingUrl(x, i), { signal: AbortSignal.timeout(10000), referrerPolicy: 'no-referrer' }); if (r.status === 404) return null; if (!r.ok) throw new Error('HTTP ' + r.status); const b = await r.blob(); return b.type.startsWith('image/') ? { x, b, id: b.size + '|' + new Uint8Array(await b.slice(-64).arrayBuffer()).join() } : null; } catch { down++; return null; } }));
   if (qs.length && down === qs.length) throw new Error('bing');
-  return got.filter((g) => g && !seen.has(g.id) && seen.add(g.id)).map(({ x, b }) => ({ blob: b, thumb: URL.createObjectURL(b), title: x, by: ['Ảnh tìm trên Bing', x, 'https://www.bing.com/images/search?' + new URLSearchParams({ q: x })] }));
+  return got.filter((g) => g && !seen.has(g.id) && seen.add(g.id)).map(({ x, b }) => ({ blob: b, thumb: URL.createObjectURL(b), title: x, by: bingBy(x) }));
+}
+// Một ảnh cho bài học bằng hình: thử cụm sát nghĩa trước
+export async function one(q, hints = []) {
+  if (RUDE.test(q)) return null;
+  for (const x of [...hints.slice(0, 1).map((h) => q + ' ' + h), q]) { const r = await fetch(bingUrl(x, 0), { signal: AbortSignal.timeout(8000), referrerPolicy: 'no-referrer' }).catch(() => null); if (r?.ok) { const b = await r.blob(); if (b.type.startsWith('image/')) return { blob: b, by: bingBy(x) }; } }
+  return null;
 }
 // Hai trang đầu lấy từ Bing, sau đó là Wikimedia. Bing không trả lời thì dùng Wikimedia ngay.
 const from = new Map();

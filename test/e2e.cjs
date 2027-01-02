@@ -80,7 +80,12 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   const db = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('o-ly', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').getAll(); g.onsuccess = () => ok(g.result.filter((x) => x.w)); }; }));
   const solve = async () => { // trả lời đúng câu đang hiện
     const its = await db(), h = async () => { const v = await p.locator('.card h2').first().innerText(); return its.find((i) => i.s[0].v === v).w; };
-    if (await p.locator('.opts').count()) { const ev = await p.locator('.card > .word').count(), w = ev ? await p.locator('.card > .word').innerText() : await h(), it = its.find((i) => i.w === w); await p.click(`.opts [data-id="${it.id}"]`); }
+    const opt = (w) => p.click(`.opts [data-id="${its.find((i) => i.w === w).id}"]`);
+    if (await p.locator('[data-act=flip]').count()) { await p.click('[data-act=flip]'); await p.click('[data-ok="1"]'); return false; }
+    if (await p.locator('.opts').count() && await p.locator('.sent').count()) { const t = await p.locator('.sent').innerText(); await opt(its.find((i) => i.x.some((x) => x[0] === t)).w); }
+    else if (await p.locator('.opts').count() && await p.locator('.bigsay').count()) await opt(await p.locator('.bigsay').getAttribute('data-w'));
+    else if (await p.locator('.opts').count() && await p.locator('.bigpic').count()) { const r = await p.locator('.bigpic img[src]').getAttribute('src'); await opt(its.find((i) => i.pic === r).w); }
+    else if (await p.locator('.opts').count()) { const ev = await p.locator('.card > .word').count(), w = ev ? await p.locator('.card > .word').innerText() : await h(), it = its.find((i) => i.w === w); await p.click(`.opts [data-id="${it.id}"]`); }
     else if (await p.locator('.tiles').count()) { const w = await h(); for (const c of w.toLowerCase().replace(/[^a-z]/g, '')) await p.keyboard.press(c); }
     else if (await p.locator('.sent').count()) { const s = await p.locator('.sent').innerText(), [a, z] = s.split(/.______/), x = its.flatMap((i) => i.x).find((e) => e[0].startsWith(a) && e[0].endsWith(z) && e[0].length > a.length + z.length)[0]; await p.fill('#ans', x.slice(a.length, x.length - z.length)); await p.keyboard.press('Enter'); }
     else if (await p.locator('.bigsay').count()) { await p.fill('#ans', await p.locator('.bigsay').getAttribute('data-w')); await p.keyboard.press('Enter'); }
@@ -104,6 +109,20 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
     assert.ok(++steps < 30);
   }
   await snap(p, 'm-learned'); { const now = await db(), got = now.filter((i) => five.includes(i.w)); assert.equal(now.length, had + 5); assert.ok(got.every((i) => i.srs.ev.reps === 1)); assert.deepEqual(got.map((i) => i.log[0][2]).sort(), [2, 3, 3, 3, 3]); console.log('học', five.join(', '), steps, 'bước'); }
+  await p.click('[data-act=endgame]');
+  // Các cách học còn lại
+  let hue = 0; await ctx.route(/mm\.bing\.net\/th/, (r) => r.fulfill({ headers: { ...acao, 'content-type': 'image/svg+xml' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="hsl(${hue += 37} 80% 50%)"/></svg>` }));
+  for (const [way, hard] of [['cards', 'mid'], ['context', 'mid'], ['sound', 'mid'], ['picture', 'hard'], ['steps', 'hard']]) {
+    await p.click('[data-act=level]'); await p.locator('.list.new li').nth(4).waitFor(); await p.click(`[data-act=way][data-l=${way}]`); await p.click(`[data-act=hard][data-l=${hard}]`); if (way === 'cards') { await snap(p, 'm-way'); await noWide('cách học'); }
+    five.push(...await p.locator('.list.new b').allInnerTexts()); await p.click('[data-act=learnnew]'); await p.locator('.card').waitFor(); const kinds = new Set(); let n = 0;
+    while (!(await p.getByText('Đã học 5 từ').count())) {
+      const k = await p.evaluate(() => document.querySelector('.card h2')?.textContent.slice(0, 20) ?? ''); if (!kinds.has(k)) { kinds.add(k); if (n < 12 && /Từ tô|Bạn vừa|Hình này/.test(k)) await snap(p, 'm-' + way); }
+      if (await p.locator('.opts,.tiles,#ans,[data-act=flip]').count()) { if (way === 'cards' && n === 1) { await p.click('[data-act=flip]'); await snap(p, 'm-cards'); await p.click('[data-ok=""]'); n++; continue; } if (await solve() === false) { n++; continue; } }
+      await noWide(way); await p.click('[data-act=next]'); assert.ok(++n < 45);
+    }
+    console.log(way, hard, n, 'bước'); await p.click('[data-act=endgame]');
+  }
+  { const d = await db(), mine = d.filter((i) => five.includes(i.w)); assert.equal(mine.length, 30); assert.ok(mine.every((i) => i.srs.ev)); assert.equal(mine.filter((i) => i.pic.startsWith('data:image/jpeg')).length, 5); }
   for (const w of five) { await p.goto(url + '#so-tu'); await p.fill('#find', w); await p.locator('.list button').filter({ has: p.locator(`b:text-is("${w}")`) }).click(); await p.click('[data-act=delete]'); }
   await p.fill('#find', '');
   await p.goto(url + '#on-tap'); await p.click('[data-act=endstudy]'); await p.click('[data-act=studyflag]'); await p.click('[data-act=show]'); await p.click('[data-g="3"]');

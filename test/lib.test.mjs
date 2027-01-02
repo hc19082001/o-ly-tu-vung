@@ -92,3 +92,10 @@ test('bài học từ mới', () => {
   assert.deepEqual(L.lesson([f[0]], []).map((x) => x.k), ['intro', 'spell', 'type']);
   assert.deepEqual([0, 1, 2, 5].map(L.lessonGrade), [3, 2, 1, 1]); assert.equal(L.fresh([...f, L.rate(word('new', 'x'), 'ev', 3, 1)]).length, 5);
 });
+test('năm cách học, ba độ khó', () => {
+  const f = ['apple', 'river', 'house', 'tree', 'stone'].map((w, i) => word(w, 'nghĩa ' + i, { pic: i ? 'm-' + w : '' }));
+  for (const way of Object.keys(L.WAYS)) { const n = ['easy', 'mid', 'hard'].map((h) => { const q = L.lesson(f, [], Math.random, way, h); for (const w of f) { const mine = q.filter((x) => x.id === w.id); assert.ok(mine.some((x) => x.k === 'intro' || x.k === 'flash')); for (const x of mine) if (x.options) assert.ok(x.options.includes(w.id) && x.options.length === 4); } return q.length; }); assert.ok(n[0] <= n[1] && n[1] <= n[2], way + n); }
+  const c = L.lesson(f, [], Math.random, 'context', 'mid'); assert.equal(c[0].k, 'guess'); assert.ok(c[0].free); assert.equal(c[1].k, 'intro');
+  const p = L.lesson(f, [], Math.random, 'picture', 'easy'); assert.equal(p.filter((x) => x.k === 'picture').length, 4); assert.ok(p.some((x) => x.id === 'apple' && x.k === 'pick' && x.dir === 've'));
+  const no = L.lesson([word('ox', 'bò', { x: [] })], [], Math.random, 'context', 'mid'); assert.deepEqual(no.map((x) => x.k), ['intro', 'type']);
+});
