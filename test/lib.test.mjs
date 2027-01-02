@@ -99,3 +99,11 @@ test('năm cách học, ba độ khó', () => {
   const p = L.lesson(f, [], Math.random, 'picture', 'easy'); assert.equal(p.filter((x) => x.k === 'picture').length, 4); assert.ok(p.some((x) => x.id === 'apple' && x.k === 'pick' && x.dir === 've'));
   const no = L.lesson([word('ox', 'bò', { x: [] })], [], Math.random, 'context', 'mid'); assert.deepEqual(no.map((x) => x.k), ['intro', 'type']);
 });
+test('dạng câu khi ôn thẻ đến hạn', () => {
+  const now = Date.now(), its = ['apple', 'river', 'house', 'tree', 'ox'].map((w, i) => L.rate(word(w, 'nghĩa ' + i, w === 'ox' ? { x: [] } : {}), 'ev', 3, now)), [a] = its, ox = its[4];
+  assert.equal(L.reviewAsk('card', 'auto', a, 'ev', its), null); assert.equal(L.reviewAsk('pick', 'auto', a, 've', its), null); // chưa học chiều này
+  for (const k of ['pick', 'type', 'listen', 'cloze', 'spell']) assert.equal(L.reviewAsk(k, 'auto', a, 'ev', its).k, k);
+  assert.equal(L.reviewAsk('cloze', 'auto', ox, 'ev', its).k, 'type'); assert.equal(L.reviewAsk('spell', 'auto', ox, 'ev', its).k, 'type'); assert.equal(L.reviewAsk('pick', 'auto', a, 'ev', [a]).k, 'type');
+  const kinds = (lv, c) => { const it = c ? { ...a, srs: { ev: { ...a.srs.ev, ...c } } } : a; return [...new Set(Array.from({ length: 80 }, () => L.reviewAsk('mix', lv, it, 'ev', its).k))].sort().join(); };
+  assert.equal(kinds('auto'), 'hear,pick'); assert.equal(kinds('auto', { state: 2, stability: 10 }), 'cloze,pick,spell'); assert.equal(kinds('auto', { state: 2, stability: 40 }), 'cloze,listen,type'); assert.equal(kinds('hard'), 'cloze,listen,type');
+});

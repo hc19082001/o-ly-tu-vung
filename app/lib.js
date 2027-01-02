@@ -186,6 +186,16 @@ export function lesson(fresh, items, rnd = Math.random, way = 'steps', hard = 'm
   for (const k of WAYS[way][hard]) for (const w of shuffle(fresh, rnd)) if (!add(k, w) && k === 'cloze' && !WAYS[way][hard].includes('type')) add('type', w);
   return out;
 }
+// Dạng câu cho một thẻ đến hạn ở trang Ôn tập. null: dùng flashcard (từ chưa học lần nào luôn là flashcard).
+const MIX = { easy: ['pick', 'hear'], mid: ['pick', 'spell', 'cloze'], hard: ['type', 'listen', 'cloze'] };
+export const strength = (c) => c.state !== 2 || c.stability < 4 ? 'easy' : c.stability < 21 ? 'mid' : 'hard';
+export function reviewAsk(way, level, it, dir, items, rnd = Math.random) {
+  const c = it.srs[dir]; if (!c || way === 'card') return null;
+  const can = (k) => (CAN[k] ?? (() => true))(it);
+  let k = way === 'mix' ? shuffle(MIX[MIX[level] ? level : strength(c)].filter(can), rnd)[0] : way; if (!can(k)) k = 'type';
+  if (k !== 'pick' && k !== 'hear') return ask(k, it, rnd);
+  const options = choices(it, items, rnd); return options.length < 2 ? ask('type', it, rnd) : { k, id: it.id, dir, options };
+}
 export const fresh = (items) => items.filter((i) => !i.srs.ev && !i.srs.ve && meaning(i)).sort((a, b) => a.at - b.at);
 export const lessonGrade = (misses) => misses ? misses > 1 ? 1 : 2 : 3;
 

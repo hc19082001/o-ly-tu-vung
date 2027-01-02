@@ -99,17 +99,26 @@ async function ownPic(file) {
 }
 
 /* ---------- Ôn tập ---------- */
-let study = null; // {only, cur:{id,dir}, shown, typed, verdict, done, undo}
+let study = null; // {only, cur:{id,dir}, q, shown, typed, verdict, put, done, undo}; q: dạng câu, null là flashcard
+const REVIEW = { card: ['Flashcard', 'Lật thẻ rồi tự đánh giá.'], mix: ['Trộn', 'Đổi dạng câu liên tục theo độ khó bạn chọn.'], pick: ['Trắc nghiệm', 'Chọn đáp án đúng trong bốn đáp án.'], type: ['Gõ từ', 'Xem nghĩa rồi gõ từ tiếng Anh.'], listen: ['Nghe', 'Nghe phát âm rồi gõ lại từ.'], cloze: ['Điền câu', 'Điền từ còn thiếu vào câu ví dụ.'], spell: ['Xếp chữ', 'Xếp các chữ cái thành từ.'] };
+const RLEVEL = { auto: ['Tự động', 'từ càng nhớ lâu thì câu càng khó'], easy: ['Dễ', 'trắc nghiệm, nghe và chọn'], mid: ['Vừa', 'trắc nghiệm, xếp chữ, điền câu'], hard: ['Khó', 'gõ từ, nghe và gõ, điền câu'] };
+const reviewOf = () => REVIEW[S.settings.review] ? S.settings.review : 'card', rlevelOf = () => RLEVEL[S.settings.rlevel] ? S.settings.rlevel : 'auto';
+const reviewPick = () => `<div class="col" style="gap:8px"><b>Cách ôn</b><div class="chips" role="group" aria-label="Cách ôn">${Object.entries(REVIEW).map(([k, v]) => chip('review', k, k === reviewOf(), v[0])).join('')}</div><p class="soft">${REVIEW[reviewOf()][1]}${reviewOf() === 'card' ? '' : ' Từ mới vẫn học bằng flashcard trước.'}</p></div>${reviewOf() === 'mix' ? `<div class="col" style="gap:8px"><b>Độ khó</b><div class="chips" role="group" aria-label="Độ khó">${Object.entries(RLEVEL).map(([k, v]) => chip('rlevel', k, k === rlevelOf(), v[0])).join('')}</div><p class="soft">${RLEVEL[rlevelOf()][0]}: ${RLEVEL[rlevelOf()][1]}.</p></div>` : ''}`;
+const setCard = (cur) => Object.assign(study, { cur, shown: false, typed: '', verdict: '', pick: null, put: [], q: cur ? L.reviewAsk(reviewOf(), rlevelOf(), S.items.get(cur.id), cur.dir, list()) : null });
 const nextCard = () => {
   if (study.only) { study.only = study.only.filter((id) => S.items.get(id)?.flag); return study.only.length ? { id: study.only[0], dir: 'ev' } : null; }
   return L.queue(list(), S.settings, Date.now()).next;
 };
 function begin(only) { study = { only, done: 0 }; advance(); }
 function advance() {
-  const n = nextCard(); Object.assign(study, { cur: n, shown: false, typed: '', verdict: '' });
+  const n = nextCard(); setCard(n);
   render(); if (!n) return;
-  const it = S.items.get(n.id);
-  if (n.dir === 'ev') { if (S.settings.autoplay) say(it.w, it, true); main.focus({ preventScroll: true }); } else $('#typed')?.focus();
+  const it = S.items.get(n.id), q = study.q;
+  if (q) {
+    const ear = q.k === 'listen' || q.k === 'hear';
+    if (ear || (S.settings.autoplay && q.k === 'pick' && q.dir === 'ev')) say(it.w, it, !ear);
+    ($('#ans') ?? main).focus({ preventScroll: true }); window.scrollTo(0, 0);
+  } else if (n.dir === 'ev') { if (S.settings.autoplay) say(it.w, it, true); main.focus({ preventScroll: true }); } else $('#typed')?.focus();
 }
 function show() {
   const it = S.items.get(study.cur.id);
@@ -125,7 +134,7 @@ function undo() {
   const old = study.undo; if (!old) return;
   const dir = study.undoDir ?? L.DIRS.find((d) => JSON.stringify(S.items.get(old.id)?.srs[d]) !== JSON.stringify(old.srs[d])) ?? 'ev';
   S.save({ ...old, up: Date.now() }); study.undo = null; study.done--;
-  Object.assign(study, { cur: { id: old.id, dir }, shown: false, typed: '', verdict: '' }); render();
+  setCard({ id: old.id, dir }); render();
 }
 const famKey = (w, p) => w + '|' + p, famMemo = new Map(); // nghĩa của họ từ, tra lúc ôn nên thẻ cũ cũng có
 const famLine = ([w, p]) => { const m = famMemo.get(famKey(w, p)); return `<b lang="en">${esc(w)}</b>${m?.p || p ? ` <span class="tag">${esc(pos(m?.p || p))}</span>` : ''} <span class="${m?.v ? '' : 'soft'}">${m ? esc(m.v || 'chưa có nghĩa trong từ điển') : '…'}</span>`; };
@@ -147,19 +156,20 @@ function studyView() {
   const left = study.only ? study.only.length : L.queue(list(), S.settings, Date.now()).total, ve = cur.dir === 've', c = it.srs[cur.dir];
   const kind = !c ? 'Từ mới' : c.state === 2 ? 'Ôn lại' : 'Đang học';
   let body;
-  if (!study.shown) body = ve
+  if (!study.shown && study.q) body = askView(study, study.q, it);
+  else if (!study.shown) body = ve
     ? `<div class="col">${it.s.map((s) => `<div class="sense"><div class="row"><span class="v">${esc(s.v || L.mask(s.d, it.w))}</span>${s.p ? `<span class="tag">${esc(pos(s.p))}</span>` : ''}</div>${s.v && s.d ? `<span class="d" lang="en">${esc(L.mask(s.d, it.w))}</span>` : ''}</div>`).join('')}</div>
       ${picHtml(it.pic, it.by)}<form class="foot col" data-form="answer"><label for="typed">Gõ từ tiếng Anh</label><input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" lang="en"><button class="main">Kiểm tra</button></form>`
     : `<div class="col" style="margin:auto 0"><div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div></div><div class="foot"><button class="main" style="width:100%" data-act="show">Xem nghĩa</button></div>`;
   else {
-    const p = L.preview(it, cur.dir, Date.now(), S.settings), hint = ve && study.verdict !== 'right' ? 1 : 3;
-    const say1 = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${esc(study.typed.trim())}”`, wrong: `Chưa đúng, bạn gõ “${esc(study.typed.trim())}”`, blank: 'Đáp án' }[study.verdict];
+    const p = L.preview(it, cur.dir, Date.now(), S.settings), hint = !study.verdict || study.verdict === 'right' ? 3 : study.verdict === 'near' && !ve ? 2 : 1, did = { pick: 'chọn', hear: 'chọn', spell: 'xếp' }[study.q?.k] ?? 'gõ';
+    const say1 = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${esc(study.typed.trim())}”`, wrong: `Chưa đúng, bạn ${did} “${esc(study.typed.trim())}”`, blank: 'Đáp án' }[study.verdict];
     body = `${say1 ? `<p class="verdict ${study.verdict === 'right' ? '' : 'red'}">${say1}</p>` : ''}<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>
       <div class="withpic"><div class="col">${sensesHtml(it.s)}</div>${picHtml(it.pic, it.by)}</div>${exHtml(it.x.slice(0, 3))}${it.note ? `<p>${esc(it.note)}</p>` : ''}${famStudy(it.f)}
       <div class="foot rates">${['Quên', 'Khó', 'Được', 'Dễ'].map((t, i) => `<button class="r${i + 1} ${hint === i + 1 ? 'hint' : ''}" data-act="grade" data-g="${i + 1}">${t}<small>${p[i]}</small></button>`).join('')}</div>`;
   }
-  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${kind}, ${ve ? 'Việt → Anh' : 'Anh → Việt'}</span><span class="soft" style="margin-left:auto">Còn ${left} thẻ</span></div><div class="prog"><i style="width:${100 * study.done / (study.done + left)}%"></i></div>
-    <section class="sheet card">${body}</section><div class="row">${study.undo ? '<button data-act="undo">Hoàn tác</button>' : ''}<button data-act="edit" data-id="${esc(it.id)}">Sửa thẻ</button><button data-act="endstudy">Dừng ôn</button></div></div>`;
+  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${kind}, ${study.q ? { ...Object.fromEntries(Object.entries(REVIEW).map(([k, v]) => [k, v[0].toLowerCase()])), hear: 'nghe và chọn' }[study.q.k] : ve ? 'Việt → Anh' : 'Anh → Việt'}</span><span class="soft" style="margin-left:auto">Còn ${left} thẻ</span></div><div class="prog"><i style="width:${100 * study.done / (study.done + left)}%"></i></div>
+    <section class="sheet card" data-q="${esc(it.id)}">${body}</section><div class="row">${study.undo ? '<button data-act="undo">Hoàn tác</button>' : ''}<button data-act="edit" data-id="${esc(it.id)}">Sửa thẻ</button><button data-act="endstudy">Dừng ôn</button></div></div>`;
 }
 const SEED = ['resilient', 'decide', 'environment', 'achieve', 'give up'];
 function home() {
@@ -168,7 +178,7 @@ function home() {
   const upcoming = all.flatMap((i) => L.DIRS.filter((d) => d === 'ev' || S.settings.reverse).map((d) => i.srs[d]?.due)).filter((t) => t > Date.now()).sort((a, b) => a - b)[0];
   const known = all.filter((i) => i.srs.ev?.state === 2 && i.srs.ev.stability >= 21).length;
   return `<div class="two"><section class="sheet hero">${q.total
-    ? `<h1>Thẻ cần ôn hôm nay</h1><div class="big">${q.total}</div><div class="counts"><span><b>${q.review.length}</b>đến hạn</span><span><b>${q.learn.length + q.later.length}</b>đang học</span><span><b>${q.fresh.length}</b>mới</span></div><div><button class="main" data-act="study">Bắt đầu ôn</button></div>`
+    ? `<h1>Thẻ cần ôn hôm nay</h1><div class="big">${q.total}</div><div class="counts"><span><b>${q.review.length}</b>đến hạn</span><span><b>${q.learn.length + q.later.length}</b>đang học</span><span><b>${q.fresh.length}</b>mới</span></div>${reviewPick()}<div><button class="main" data-act="study">Bắt đầu ôn</button></div>`
     : `<h1>Hôm nay đã ôn xong</h1><p>${upcoming ? `Thẻ tiếp theo đến hạn sau ${L.span(upcoming - Date.now())}.` : 'Thêm từ mới để tiếp tục.'}</p><div class="row"><a class="btn main" href="#them-tu">Thêm từ mới</a><a class="btn" href="#game">Luyện tập</a></div>`}</section>
   <div class="col"><form class="plain col" data-form="quick"><label for="quick">Thêm từ mới</label><input id="quick" placeholder="Gõ từ tiếng Anh" autocomplete="off" autocapitalize="off" lang="en"><button class="main">Tra từ</button></form>
   ${flag.length ? `<div class="plain col"><h2>${flag.length} từ bạn vừa sai khi luyện tập</h2><p class="soft" lang="en">${esc(flag.slice(0, 6).map((i) => i.w).join(', '))}${flag.length > 6 ? '…' : ''}</p><button data-act="studyflag">Ôn lại các từ này</button></div>` : ''}
@@ -307,7 +317,13 @@ function finish() {
   game.end = true; if (game.mode !== 'learn') return;
   for (const id of game.words) { const it = S.items.get(id); if (it && !it.srs.ev) S.save(L.rate(it, 'ev', L.lessonGrade(game.miss[id] ?? 0), Date.now(), S.settings)); }
 }
+const live = () => route() === 'on-tap' ? study && !study.shown && study.q ? { st: study, q: study.q } : null : game?.type === 'drill' && !game.verdict && game.qs[game.k] ? { st: game, q: game.qs[game.k] } : null;
 function answer(ok, verdict) {
+  if (route() === 'on-tap') { // trang Ôn tập: lật sang mặt sau để tự đánh giá
+    const it = S.items.get(study.cur.id), q = study.q; study.verdict = verdict ?? (ok ? 'right' : 'wrong'); study.shown = true;
+    if (S.settings.autoplay && !(q.k === 'pick' && q.dir === 'ev') && q.k !== 'hear') say(it.w, it, true);
+    render(); $('.rates .hint')?.focus({ preventScroll: true }); return window.scrollTo(0, 0);
+  }
   const q = game.qs[game.k], it = S.items.get(q.id); if (game.verdict) return;
   game.verdict = verdict ?? (ok ? 'right' : 'wrong');
   if (!ok && !q.free) {
@@ -318,13 +334,14 @@ function answer(ok, verdict) {
   render(); $('[data-act=next]')?.focus({ preventScroll: true }); $('.after')?.scrollIntoView({ block: 'nearest' });
 }
 function typeAnswer(text) {
-  const q = game.qs[game.k], it = S.items.get(q.id); game.typed = text; if (!text.trim()) return answer(false, 'blank');
-  const r = q.k === 'cloze' && L.check(text, q.c[1]) === 'right' ? 'right' : L.check(text, it.w); answer(r === 'right', r);
+  const c = live(); if (!c) return;
+  const it = S.items.get(c.q.id); c.st.typed = text; if (!text.trim()) return answer(false, 'blank');
+  const r = c.q.k === 'cloze' && L.check(text, c.q.c[1]) === 'right' ? 'right' : L.check(text, it.w); answer(r === 'right', r);
 }
 function putLetter(i) {
-  const q = game.qs[game.k]; if (game.verdict || q?.k !== 'spell' || game.put.includes(i)) return;
-  game.put.push(i);
-  if (game.put.length === q.t.length) { const got = game.put.map((x) => q.t[x]).join(''), it = S.items.get(q.id); game.typed = got; return answer(got === it.w.toLowerCase().replace(/[^a-z]/g, '')); }
+  const c = live(); if (c?.q.k !== 'spell' || c.st.put.includes(i)) return;
+  c.st.put.push(i);
+  if (c.st.put.length === c.q.t.length) { const got = c.st.put.map((x) => c.q.t[x]).join(''), it = S.items.get(c.q.id); c.st.typed = got; return answer(got === it.w.toLowerCase().replace(/[^a-z]/g, '')); }
   render();
 }
 /* Chọn từ mới theo trình độ */
@@ -370,13 +387,9 @@ function chooseView() {
     <div class="col" style="gap:8px"><b>Nguồn từ</b><div class="chips" role="group" aria-label="Nguồn từ">${nf || g.own ? chip('level', 'own', g.own, `Trong sổ (${nf})`) : ''}${Object.entries(LEVELS).map(([l, t]) => chip('level', l, l === g.level, l, t)).join('')}</div><p class="soft">${g.own ? 'Các từ đã lưu nhưng chưa học.' : `${g.level}: ${LEVELS[g.level]}. Bấm “Đã biết” để đổi từ khác.`}</p></div>
     ${g.busy ? '<p>Đang chọn từ…</p>' : g.err ? '<p class="red">Không tải được từ điển. Kiểm tra mạng rồi chọn lại trình độ.</p>' : !g.cand.length ? '<p>Không còn từ mới ở đây. Hãy chọn nguồn khác.</p>' : `<ul class="list new">${g.cand.map((r, i) => `<li><div><b lang="en">${esc(r.w)}</b> <span class="tag">${esc(pos(r.s[0].p))}</span><br>${esc(L.meaning(r))}</div>${g.own ? '' : `<button data-act="known" data-i="${i}" aria-label="Đã biết từ ${esc(r.w)}">Đã biết</button>`}</li>`).join('')}</ul><div><button class="main" data-act="learnnew">Học ${g.cand.length} từ này</button></div>${g.own ? '' : '<p class="soft small">Các từ này sẽ được thêm vào sổ từ. Nghĩa thông dụng do AI soạn sẵn trong từ điển EVE.</p>'}`}</section><div><button data-act="endgame">Quay lại</button></div></div>`;
 }
-function drillView() {
-  const g = game, q = g.qs[g.k];
-  if (g.end || !q) {
-    if (g.mode === 'learn') return `<section class="sheet hero"><h1>Đã học ${g.words.length} từ</h1><div class="col" style="gap:8px">${g.words.map((id) => S.items.get(id)).filter(Boolean).map((i) => `<p><b lang="en">${esc(i.w)}</b>: ${esc(L.meaning(i))}${i.srs.ev ? ` <span class="soft">(ôn lại sau ${L.span(Math.max(0, i.srs.ev.due - Date.now()))})</span>` : ''}</p>`).join('')}</div><div class="row"><button class="main" data-act="endgame">Xong</button><a class="btn" href="#on-tap">Đi ôn tập</a></div></section>`;
-    const ok = g.total - g.wrong.size; return `<section class="sheet hero"><h1>Đúng ${ok} trên ${g.total} câu</h1>${g.mode === 'test' ? `<p class="big">${Math.round(100 * ok / g.total)}%</p>` : ''}${wrongHtml([...g.wrong])}<div class="row"><button class="main" data-act="drill" data-m="${g.mode}" data-n="${g.n}">Làm lượt mới</button><button data-act="endgame">Chọn bài khác</button></div></section>`;
-  }
-  const it = S.items.get(q.id), done = g.verdict, mean = `<h2 style="font-size:28px">${esc(L.meaning(it))}</h2><p class="soft">${esc(pos(it.s[0].p))}</p>`;
+// Vẽ một câu hỏi; g là phiên đang chạy (bài luyện hoặc phiên ôn)
+function askView(g, q, it) {
+  const done = g.verdict, mean = `<h2 style="font-size:28px">${esc(L.meaning(it))}</h2><p class="soft">${esc(pos(it.s[0].p))}</p>`;
   const form = (label) => done ? '' : `<form class="foot col" data-form="drill"><label for="ans">${label}</label><input id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="en"><div class="row"><button class="main">Kiểm tra</button><button type="button" data-act="giveup">Không nhớ</button></div></form>`;
   const head = `<div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>`, big = `<div>${sayBtn(it.w, it.id, true).replace('class="say"', 'class="say bigsay"')}</div>`;
   const opts = (byMeaning) => `<div class="opts foot">${q.options.map((id) => S.items.get(id)).filter(Boolean).map((o) => `<button ${done ? 'disabled style="opacity:1"' : ''} class="${done ? (o.id === q.id ? 'ok' : o.id === g.pick ? 'no' : '') : ''}" data-act="pick" data-id="${esc(o.id)}">${esc(byMeaning ? L.meaning(o) : o.w)}${done && o.id === q.id ? ' <b style="margin-left:auto">Đáp án</b>' : ''}</button>`).join('')}</div>`;
@@ -392,9 +405,18 @@ function drillView() {
   else if (q.k === 'type') body = `${mean}${picHtml(it.pic, it.by)}${form('Gõ từ tiếng Anh')}`;
   else if (q.k === 'cloze') body = `<p class="sent" lang="en">${esc(q.c[0])}<span class="gap">${done ? esc(q.c[1]) : `<span aria-hidden="true">${esc(q.c[1][0])}______</span>`}</span>${esc(q.c[2])}</p><p class="soft">${esc(q.c[3])}</p>${form(`Từ còn thiếu, bắt đầu bằng chữ ${esc(q.c[1][0])}`)}`;
   else if (q.k === 'spell') { let n = 0; const on = g.put.map((i) => q.t[i]); body = `${mean}${picHtml(it.pic, it.by)}<div class="slots" aria-label="Chữ đã xếp" lang="en">${[...it.w].map((c) => /[a-z]/i.test(c) ? `<span>${esc(on[n++] ?? '')}</span>` : `<i>${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join('')}</div>${done ? '' : `<div class="foot col"><div class="tiles">${q.t.map((c, i) => `<button data-act="tile" data-i="${i}" ${g.put.includes(i) ? 'disabled' : ''} lang="en">${esc(c)}</button>`).join('')}</div><div class="row"><button data-act="untile" ${g.put.length ? '' : 'disabled'}>Xóa chữ cuối</button><button data-act="giveup">Không nhớ</button></div></div>`}`; }
+  return body;
+}
+function drillView() {
+  const g = game, q = g.qs[g.k];
+  if (g.end || !q) {
+    if (g.mode === 'learn') return `<section class="sheet hero"><h1>Đã học ${g.words.length} từ</h1><div class="col" style="gap:8px">${g.words.map((id) => S.items.get(id)).filter(Boolean).map((i) => `<p><b lang="en">${esc(i.w)}</b>: ${esc(L.meaning(i))}${i.srs.ev ? ` <span class="soft">(ôn lại sau ${L.span(Math.max(0, i.srs.ev.due - Date.now()))})</span>` : ''}</p>`).join('')}</div><div class="row"><button class="main" data-act="endgame">Xong</button><a class="btn" href="#on-tap">Đi ôn tập</a></div></section>`;
+    const ok = g.total - g.wrong.size; return `<section class="sheet hero"><h1>Đúng ${ok} trên ${g.total} câu</h1>${g.mode === 'test' ? `<p class="big">${Math.round(100 * ok / g.total)}%</p>` : ''}${wrongHtml([...g.wrong])}<div class="row"><button class="main" data-act="drill" data-m="${g.mode}" data-n="${g.n}">Làm lượt mới</button><button data-act="endgame">Chọn bài khác</button></div></section>`;
+  }
+  const it = S.items.get(q.id), done = g.verdict, body = askView(g, q, it);
   const said = esc(g.typed.trim()), msg = { right: 'Đúng rồi', near: `Gần đúng, bạn gõ “${said}”`, wrong: q.options ? 'Chưa đúng' : `Chưa đúng, bạn ${q.k === 'spell' ? 'xếp' : 'gõ'} “${said}”`, blank: 'Đáp án' }[done];
   const after = done ? `<div class="after col"><p class="verdict ${done === 'right' ? '' : 'red'}" role="status">${msg}</p>${q.options ? (q.k === 'guess' ? `<p class="soft">${esc(it.x.find((x) => x[0].startsWith(q.c[0]) && x[0].endsWith(q.c[2]))?.[1] ?? '')}</p>` : '') : `<div class="row"><span class="word" style="font-size:32px" lang="en">${esc(it.w)}</span>${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>${q.k === 'listen' || q.k === 'cloze' ? `<p>${esc(L.meaning(it))}</p>` : ''}`}<button class="main" data-act="next">Câu tiếp</button></div>` : '';
-  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${NAMES[g.mode]}, ${g.mode === 'learn' ? 'bước' : 'câu'} ${g.k + 1} trên ${g.qs.length}</span></div><div class="prog"><i style="width:${100 * g.k / g.qs.length}%"></i></div><section class="sheet card">${body}${after}</section><div><button data-act="endgame">Thoát</button></div></div>`;
+  return `<div class="col" style="max-width:760px;margin:auto"><div class="row desk"><span>${NAMES[g.mode]}, ${g.mode === 'learn' ? 'bước' : 'câu'} ${g.k + 1} trên ${g.qs.length}</span></div><div class="prog"><i style="width:${100 * g.k / g.qs.length}%"></i></div><section class="sheet card" data-q="${esc(q.id)}">${body}${after}</section><div><button data-act="endgame">Thoát</button></div></div>`;
 }
 function gameView() {
   if (!game) return hubView();
@@ -465,10 +487,12 @@ const ACT = {
   delete: () => { const old = S.items.get(draft.it.id); dlg.close(); S.remove(old.id); if (study?.cur?.id === old.id) advance(); else render(); toast(`Đã xóa “${old.w}”.`, 'Hoàn tác', () => { S.save({ ...old, up: Date.now() }); render(); }); },
   more: () => { shown += 200; $('#rows').innerHTML = rows(); },
   match: startMatch, drill: (b) => startDrill(b.dataset.m, +b.dataset.n || 10), lesson: () => startLesson(L.fresh(list()).slice(0, 5)), endgame: () => { game = null; render(); }, tap: (b) => tapMatch(b.dataset.side, b.dataset.id),
-  pick: (b) => { if (game.verdict) return; game.pick = b.dataset.id; answer(game.pick === game.qs[game.k].id); },
+  pick: (b) => { const c = live(); if (!c) return; c.st.pick = b.dataset.id; const o = S.items.get(b.dataset.id); c.st.typed = c.q.k === 'guess' || (c.q.k === 'pick' && c.q.dir === 'ev') ? L.meaning(o) : o.w; answer(b.dataset.id === c.q.id); },
   next: () => { game.k++; ready(); }, giveup: () => answer(false, 'blank'),
-  tile: (b) => putLetter(+b.dataset.i), untile: () => { game.put.pop(); render(); },
+  tile: (b) => putLetter(+b.dataset.i), untile: () => { live()?.st.put.pop(); render(); },
   level: (b) => chooseLevel(b.dataset.l),
+  review: (b) => { S.configure({ review: b.dataset.l }); render(); main.querySelector('[data-act=review].on')?.focus({ preventScroll: true }); },
+  rlevel: (b) => { S.configure({ rlevel: b.dataset.l }); render(); main.querySelector('[data-act=rlevel].on')?.focus({ preventScroll: true }); },
   way: (b) => { S.configure({ way: b.dataset.l }); render(); main.querySelector('[data-act=way].on')?.focus({ preventScroll: true }); },
   hard: (b) => { S.configure({ hard: b.dataset.l }); render(); main.querySelector('[data-act=hard].on')?.focus({ preventScroll: true }); },
   flip: () => { const q = game.qs[game.k], it = S.items.get(q.id); game.shown = true; if (q.dir === 've' && S.settings.autoplay) say(it.w, it, true); render(); $('.card [data-ok="1"]')?.focus({ preventScroll: true }); window.scrollTo(0, 0); },
@@ -504,13 +528,14 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'file' && t.files[0]) { try { incoming = L.restore(await t.files[0].text(), S.items); render(); } catch (x) { toast(x.message); t.value = ''; } }
 });
 document.addEventListener('keydown', (e) => {
-  if (!dlg.open && !e.ctrlKey && !e.metaKey && !e.altKey && route() === 'game' && game?.type === 'drill' && !game.verdict && game.qs[game.k]?.k === 'spell') {
-    if (e.key === 'Backspace') { e.preventDefault(); game.put.pop(); render(); } else if (/^[a-z]$/i.test(e.key)) { const i = game.qs[game.k].t.findIndex((c, j) => c === e.key.toLowerCase() && !game.put.includes(j)); if (i >= 0) putLetter(i); }
+  const c = !dlg.open && !e.ctrlKey && !e.metaKey && !e.altKey && live();
+  if (c && c.q.k === 'spell') {
+    if (e.key === 'Backspace') { e.preventDefault(); c.st.put.pop(); render(); } else if (/^[a-z]$/i.test(e.key)) { const i = c.q.t.findIndex((x, j) => x === e.key.toLowerCase() && !c.st.put.includes(j)); if (i >= 0) putLetter(i); }
     return;
   }
   if (e.target.id === 'pic-q' && e.key === 'Enter') return e.preventDefault();
   if (dlg.open || e.ctrlKey || e.metaKey || e.altKey || route() !== 'on-tap' || !study?.cur || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-  if (!study.shown && study.cur.dir === 'ev' && (e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') { e.preventDefault(); show(); } else if (study.shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); grade(+e.key); }
+  if (!study.shown && !study.q && study.cur.dir === 'ev' && (e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') { e.preventDefault(); show(); } else if (study.shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); grade(+e.key); }
 });
 addEventListener('hashchange', () => { if (route() !== 'game' && game?.end) game = null; render(); window.scrollTo(0, 0); if (route() === 'them-tu' && !add.busy && !add.rec) $('#q')?.focus(); });
 addEventListener('beforeunload', (e) => { if (S.pending()) e.preventDefault(); });

@@ -79,17 +79,11 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   // Các dạng mới: trả lời đúng theo dữ liệu đã lưu, riêng câu đầu của mỗi dạng bỏ qua
   const db = () => p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('o-ly', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').getAll(); g.onsuccess = () => ok(g.result.filter((x) => x.w)); }; }));
   const solve = async () => { // trả lời đúng câu đang hiện
-    const its = await db(), h = async () => { const v = await p.locator('.card h2').first().innerText(); return its.find((i) => i.s[0].v === v).w; };
-    const opt = (w) => p.click(`.opts [data-id="${its.find((i) => i.w === w).id}"]`);
     if (await p.locator('[data-act=flip]').count()) { await p.click('[data-act=flip]'); await p.click('[data-ok="1"]'); return false; }
-    if (await p.locator('.opts').count() && await p.locator('.sent').count()) { const t = await p.locator('.sent').innerText(); await opt(its.find((i) => i.x.some((x) => x[0] === t)).w); }
-    else if (await p.locator('.opts').count() && await p.locator('.bigsay').count()) await opt(await p.locator('.bigsay').getAttribute('data-w'));
-    else if (await p.locator('.opts').count() && await p.locator('.bigpic').count()) { const r = await p.locator('.bigpic img[src]').getAttribute('src'); await opt(its.find((i) => i.pic === r).w); }
-    else if (await p.locator('.opts').count()) { const ev = await p.locator('.card > .word').count(), w = ev ? await p.locator('.card > .word').innerText() : await h(), it = its.find((i) => i.w === w); await p.click(`.opts [data-id="${it.id}"]`); }
-    else if (await p.locator('.tiles').count()) { const w = await h(); for (const c of w.toLowerCase().replace(/[^a-z]/g, '')) await p.keyboard.press(c); }
-    else if (await p.locator('.sent').count()) { const s = await p.locator('.sent').innerText(), [a, z] = s.split(/.______/), x = its.flatMap((i) => i.x).find((e) => e[0].startsWith(a) && e[0].endsWith(z) && e[0].length > a.length + z.length)[0]; await p.fill('#ans', x.slice(a.length, x.length - z.length)); await p.keyboard.press('Enter'); }
-    else if (await p.locator('.bigsay').count()) { await p.fill('#ans', await p.locator('.bigsay').getAttribute('data-w')); await p.keyboard.press('Enter'); }
-    else { await p.fill('#ans', await h()); await p.keyboard.press('Enter'); }
+    const id = await p.locator('.card').getAttribute('data-q'), it = (await db()).find((i) => i.id === id);
+    if (await p.locator('.opts').count()) await p.click(`.opts [data-id="${id}"]`);
+    else if (await p.locator('.tiles').count()) { for (const c of it.w.toLowerCase().replace(/[^a-z]/g, '')) await p.keyboard.press(c); }
+    else { await p.fill('#ans', it.w); await p.keyboard.press('Enter'); }
     await p.getByText('Đúng rồi').waitFor();
   };
   for (const m of ['test', 'listen', 'cloze', 'spell']) {
@@ -130,6 +124,19 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   await p.click('[data-act=endstudy]').catch(() => {}); await p.evaluate(() => __skip(864e5)); await p.reload(); await p.click('[data-act=study]');
   for (let i = 0; i < 12 && !(await p.locator('#typed').count()); i++) { await p.click('[data-act=show]'); await p.click('[data-g="4"]'); }
   await p.fill('#typed', 'zzz'); await snap(p, 'm-type'); await p.press('#typed', 'Enter'); await p.getByText('Chưa đúng').waitFor();
+  // Các cách ôn ngoài flashcard: đúng thì gợi ý "Được", sai thì gợi ý "Quên", bấm đánh giá là ghi vào lịch ôn
+  await p.click('[data-act=endstudy]'); const logs = async () => (await db()).reduce((n, i) => n + i.log.length, 0);
+  for (const way of ['mix', 'pick', 'type', 'listen', 'cloze', 'spell', 'card']) {
+    await p.evaluate(() => __skip(40 * 864e5)); await p.reload(); await p.click(`[data-act=review][data-l=${way}]`);
+    if (way === 'mix') { await p.click('[data-act=rlevel][data-l=hard]'); await p.click('[data-act=rlevel][data-l=auto]'); await p.locator('.hero').scrollIntoViewIfNeeded(); await snap(p, 'm-review'); } await noWide('cách ôn');
+    const was = await logs(); await p.click('[data-act=study]');
+    if (way === 'card') { assert.ok(await p.locator('[data-act=show],#typed').count()); await p.click('[data-act=endstudy]'); continue; }
+    await p.locator('.opts,.tiles,#ans').waitFor(); await snap(p, 'm-r-' + way); await noWide(way); await solve(); assert.ok(await p.locator('.rates .r3.hint').count()); await p.click('[data-g="3"]');
+    await p.locator('.opts,.tiles,#ans').waitFor(); if (await p.locator('.opts').count()) { for (let i = 0; i < 1; i++) await p.locator('.opts button').first().click(); } else await p.click('[data-act=giveup]');
+    await p.locator('.rates').waitFor(); if (way !== 'pick' && way !== 'mix') assert.ok(await p.locator('.rates .r1.hint').count()); if (way === 'spell') await snap(p, 'm-r-back'); await p.keyboard.press('1');
+    await p.click('[data-act=undo]'); await p.locator('.opts,.tiles,#ans').waitFor(); await p.waitForTimeout(150); assert.equal(await logs(), was + 1); await p.click('[data-act=endstudy]');
+  }
+  console.log('cách ôn đạt');
   // Sao lưu, xóa, khôi phục
   await p.goto(url + '#cai-dat'); await snap(p, 'm-set'); await noWide('cài đặt'); const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-act=export]')]); const file = await dl.path();
   await p.goto(url + '#so-tu'); await p.locator('.list button', { hasText: 'bank' }).click(); await snap(p, 'm-edit'); await p.click('[data-act=delete]'); await p.getByText('Đã xóa').waitFor();
