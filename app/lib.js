@@ -253,6 +253,47 @@ export function famDrill(rows, n, rnd = Math.random) {
   }
   return out;
 }
+/* ---------- Luyện cụm từ ---------- */
+const PARTS = 'up down in on off out away back over through around along by about after at for to into with from of across against apart aside forward together without upon'.split(' ');
+const ROLE = { v_: 'v', a_: 'a', _n: 'n', _r: 'r', r_: 'r', _v: 'vs', _p: 'p', _a: 'a', p: 'p' };
+const SPARE = { p: ['on', 'in', 'at', 'for', 'with', 'to', 'of', 'from', 'about'], v: ['do', 'keep', 'build', 'pay', 'catch', 'break', 'raise', 'hold'], a: ['heavy', 'high', 'deep', 'wide', 'quick', 'sharp', 'close', 'thick'], n: ['way', 'time', 'place', 'idea', 'story', 'price'], r: ['closely', 'badly', 'quietly', 'easily', 'warmly', 'briefly'], vs: ['falls', 'grows', 'stops', 'opens', 'arrives', 'works'] };
+// Các từ hay thay được cho nhau: không đặt cạnh nhau trong một câu hỏi vì dễ có hai đáp án đúng
+const ALIKE = ['make take have give get', 'big great large huge major serious severe significant important key main vital crucial enormous', 'small little slight minor tiny', 'good excellent great fine perfect', 'greatly significantly dramatically sharply considerably strongly substantially rapidly steadily heavily quickly markedly', 'extremely particularly especially highly critically deeply truly really very exceptionally unusually', 'completely totally fully entirely absolutely perfectly wholly', 'carefully closely thoroughly', 'begin start launch open', 'end finish stop complete', 'solve address tackle resolve fix settle', 'raise increase boost improve', 'cause create bring produce generate', 'show present provide offer give', 'get receive gain obtain win earn', 'in on at', 'of for', 'to for with', 'about of on', 'into in', 'from of'].map((x) => x.split(' '));
+const alike = (a, b) => ALIKE.some((g) => g.includes(a) && g.includes(b));
+const toks = (c) => c.toLowerCase().split(' ');
+/* Từ bị che trong cụm: giới từ hoặc tiểu từ của cụm động từ, còn lại là từ đi cùng từ đang học. Trả về [vị trí, vai trò] */
+export function phraseGap(c, w, lab = '') {
+  const t = toks(c), own = (x) => x === w.toLowerCase() || !!blank(x, w), role = ROLE[lab]; if (t.length < 2) return null;
+  const free = t.map((x, i) => i).filter((i) => !own(t[i]) && /^[a-z]{2,}$/.test(t[i]) && !['the', 'your', 'an', 'and', 'or', 'it', 'is', 'my', 'me', 'one'].includes(t[i])); if (!free.length) return null;
+  if (role === 'p') { const i = free.find((j) => PARTS.includes(t[j])); return i === undefined ? null : [i, 'p']; }
+  const i = free.find((j) => !PARTS.includes(t[j])) ?? free[0]; return [i, role && role !== 'p' && !PARTS.includes(t[i]) ? role : PARTS.includes(t[i]) ? 'p' : ''];
+}
+/* rows: [{ id, w, ph: các cụm [cụm, nghĩa, câu Anh, câu Việt], groups: mọi nhóm của từ }]. Luôn kèm nghĩa hoặc bản dịch để chỉ có một đáp án hợp. */
+export function phraseDrill(rows, n, rnd = Math.random) {
+  const kinds = ['cfill', 'cmean', 'ctype', 'cwhat'], rs = rows.map((r) => {
+    const lab = new Map(r.groups.flatMap((g) => g.rows.map((x) => [x[0], g.k]))), all = r.groups.flatMap((g) => g.rows);
+    return { ...r, all, lab, taken: new Set(all.flatMap((x) => toks(x[0]))), left: shuffle(r.ph.filter((x) => x[1] || x[3]), rnd) };
+  }), out = [], bank = {};
+  for (const r of rs) for (const x of r.all) { const g = phraseGap(x[0], r.w, r.lab.get(x[0])); if (g?.[1]) (bank[g[1]] ??= new Set()).add(toks(x[0])[g[0]]); }
+  const make = (k, r, x) => {
+    const [c, v, e, t] = x, g = phraseGap(c, r.w, r.lab.get(c)), q = { k, id: r.id, ans: c, m: { w: c, p: '', v, e, t } };
+    if (k === 'cmean' || k === 'cwhat') {
+      if (!v) return null; const seen = new Set([norm(k === 'cmean' ? c : v)]), f = (o) => k === 'cmean' ? o[0] : o[1];
+      const more = [...shuffle(r.all, rnd), ...shuffle(rs.filter((o) => o !== r).flatMap((o) => o.all), rnd)].filter((o) => o[1] && o[0] !== c && !overlap(o[1], v) && !seen.has(norm(f(o))) && seen.add(norm(f(o)))).slice(0, 3);
+      return more.length > 1 ? { ...q, ans: f(x), opts: shuffle([f(x), ...more.map(f)], rnd) } : null;
+    }
+    if (!g) return null; const w = c.split(' ')[g[0]], low = w.toLowerCase(), b = e && t ? blank(e, w) : null, parts = c.split(' ');
+    const gap = b && b[1].toLowerCase() === low && blank(e, r.w) ? [b[0], b[1], b[2], t] : [parts.slice(0, g[0]).join(' ') + (g[0] ? ' ' : ''), w, (g[0] < parts.length - 1 ? ' ' : '') + parts.slice(g[0] + 1).join(' '), ''];
+    if (k === 'ctype') return low.length > 2 || !v ? { ...q, ans: gap[1], c: gap } : null;
+    const seen = new Set([low]), more = g[1] ? [...shuffle([...(bank[g[1]] ?? [])], rnd), ...shuffle(SPARE[g[1]], rnd)].filter((o) => !alike(o, low) && (g[1] === 'p' && v || !r.taken.has(o)) && !r.all.some((y) => y[1] && v && y[0] !== c && toks(y[0]).includes(o) && overlap(y[1], v)) && !seen.has(o) && seen.add(o)).slice(0, 3) : [];
+    return more.length > 1 ? { ...q, ans: gap[1], c: gap, opts: shuffle([gap[1], ...more.map((o) => /^[A-Z]/.test(gap[1]) ? o[0].toUpperCase() + o.slice(1) : o)], rnd) } : null;
+  };
+  while (out.length < n && rs.some((r) => r.left.length)) for (const r of rs) {
+    const x = out.length < n && r.left.pop(); if (!x) continue;
+    let q = null; for (const k of [kinds[out.length % 4], ...shuffle(kinds, rnd)]) if ((q = make(k, r, x))) break; if (q) out.push(q);
+  }
+  return out;
+}
 // Dấu hiệu nhận biết từ loại qua đuôi hoặc tiền tố; chỉ nêu khi khớp với từ loại thật của từ và từ gốc không có sẵn đuôi đó
 const TAIL = [['noun', /(tion|sion)$/, 'thường tạo danh từ'], ['noun', /ment$/, 'thường tạo danh từ'], ['noun', /ness$/, 'tạo danh từ từ tính từ'], ['noun', /(ity|ety)$/, 'thường tạo danh từ từ tính từ'], ['noun', /(ance|ence|ancy|ency)$/, 'thường tạo danh từ'], ['noun', /ship$/, 'thường tạo danh từ'], ['noun', /ist$/, 'thường chỉ người'], ['noun', /(er|or)$/, 'thường chỉ người hoặc vật làm việc đó'],
   ['adverb', /ly$/, 'thường tạo trạng từ từ tính từ'], ['adjective', /less$/, 'tạo tính từ, nghĩa là “không có”'], ['adjective', /ful$/, 'thường tạo tính từ'], ['adjective', /(able|ible)$/, 'tạo tính từ, nghĩa là “có thể”'], ['adjective', /ive$/, 'thường tạo tính từ'], ['adjective', /ous$/, 'thường tạo tính từ'], ['adjective', /(ical|ic|al)$/, 'thường tạo tính từ'], ['verb', /(ize|ise|ify)$/, 'thường tạo động từ']];

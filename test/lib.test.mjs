@@ -177,3 +177,18 @@ test('cụm từ: nhóm, chọn sẵn, lưu trên thẻ', () => {
   assert.deepEqual(L.phrasePicks(g, 4).map((x) => x[0]), ['look at', 'look closely', 'a close look', 'look book']); assert.deepEqual(L.phraseGroups('x', null), []); assert.deepEqual(L.phrasePicks([]), []);
   const it = mk('look'); assert.ok(!('c' in L.cleanItem(it))); assert.deepEqual(L.cleanItem({ ...it, c: [] }).c, []); assert.deepEqual(L.cleanItem({ ...it, c: [['look at', 'nhìn'], [' '], 5] }).c, [['look at', 'nhìn', '', '']]);
 });
+test('luyện cụm từ', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'), dir = new URL('../app/dict/phrases/', import.meta.url), D = new Map(readdirSync(dir).filter((f) => f[0] === 'p').flatMap((f) => JSON.parse(readFileSync(new URL(f, dir)))));
+  assert.deepEqual(L.phraseGap('look after', 'look', 'p'), [1, 'p']); assert.deepEqual(L.phraseGap('make a decision', 'decision', 'i'), [0, '']); assert.deepEqual(L.phraseGap('heavy rain', 'rain', 'a_'), [0, 'a']); assert.deepEqual(L.phraseGap('depend on', 'depend', '_p'), [1, 'p']); assert.equal(L.phraseGap('look', 'look'), null);
+  const row = (w) => { const groups = L.phraseGroups(w, D.get(w)); return { id: w, w, groups, ph: L.phrasePicks(groups, 12) }; }, ks = new Set(); let total = 0;
+  for (const ws of [['look'], ['decision', 'rain', 'money', 'depend', 'give', 'problem', 'improve', 'interested', 'important', 'take'], [...D.keys()].filter((_, i) => i % 9 === 0)]) for (let t = 0; t < 3; t++) {
+    const qs = L.phraseDrill(ws.map(row), ws.length > 50 ? 2000 : 20); assert.ok(qs.length >= 5); total += qs.length;
+    for (const q of qs) { ks.add(q.k); assert.ok(q.ans && q.m.w); assert.ok(q.m.v || q.m.t, 'phải có gợi ý nghĩa');
+      if (q.opts) { assert.equal(q.opts.filter((o) => o === q.ans).length, 1); assert.equal(new Set(q.opts.map(L.norm)).size, q.opts.length); assert.ok(q.opts.length >= 3); }
+      if (q.c) { assert.equal(L.norm(q.c[1]), L.norm(q.ans)); const s = q.c.slice(0, 3).join(''); assert.ok(s === q.m.w || s === q.m.e, s); } else assert.ok(q.m.v); } }
+  assert.deepEqual([...ks].sort(), ['cfill', 'cmean', 'ctype', 'cwhat']); assert.ok(total > 1000); assert.deepEqual(L.phraseDrill([], 5), []);
+});
+test('mảnh cụm từ khớp ranh giới, tra được mọi từ', async () => {
+  const { readFileSync } = await import('node:fs'), at = (f) => JSON.parse(readFileSync(new URL('../app/dict/phrases/' + f, import.meta.url))), b = at('index.json'); assert.deepEqual(b, ['aa', 'divert', 'luck', 'sexual']);
+  b.forEach((lo, i) => { for (const [w] of at(`p0${i}.json`)) assert.ok(w >= lo && (i === b.length - 1 || w < b[i + 1]), w); });
+});

@@ -7,10 +7,11 @@ Kết quả: app/dict/phrases/p##.json, mỗi dòng [từ, {p, i, c}]; index.jso
   p, i, n: [cụm, nghĩa Việt] cho cụm động từ, thành ngữ và cụm từ nhiều chữ, cụm cố định
   c: [[nhãn mẫu, [[cụm, nghĩa Việt, câu Anh, câu Việt], …]], …]
 """
-import collections, gzip, json, pathlib, re, sys
+import bisect, collections, gzip, json, pathlib, re, sys
 
 SRC, DICT, VI = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
-SHARD = 500_000
+# Ranh giới mảnh cố định: trình duyệt giữ file cũ rất lâu, đổi ranh giới thì file cũ và mới không khớp nhau
+BOUNDS = ["aa", "divert", "luck", "sexual"]
 R = {r["w"].lower(): r for f in sorted(DICT.glob("d*.json")) for r in json.loads(f.read_text())}
 E = {k: r for k, r in R.items() if "s" in r}
 LEM = {k: r["of"].lower() for k, r in R.items() if "of" in r}
@@ -28,6 +29,7 @@ for k, r in E.items():
     if len(ws) < 2 or ws[0][0].isupper() or ws[-1][0].isupper(): continue
     s = next((s for s in r["s"] if s.get("v")), None)
     if not s or s["p"] in ("proper noun", "prefix") or SPECIAL.match(s["v"]) or RUDE.search(r["w"] + " " + s["v"]): continue
+    if re.match(r"xem ", s["v"]) and re.split(r"[;,(]", s["v"][4:])[0].strip().lower() in E and len(s["v"]) > 9 or s["v"].startswith("xem hot flush"): continue  # chỉ là chỉ dẫn "xem mục khác"
     z = r.get("z", 0)
     kind = "p" if s["p"] == "verb" and len(ws) <= 3 and set(ws[1:]) <= PART and ws[0] not in STOP else "i" if len(ws) >= 3 or s["p"] in ("phrase", "idiom") or (s["p"] == "verb" and ws[0] in E) else "n"
     if z < {"p": 2.2, "i": 1.8, "n": 2.8}[kind]: continue
@@ -117,6 +119,7 @@ def build(h, pos, lab, x):
     else: show = first + " " + last
     e = E.get(show) or E.get(first + " " + last); m = next((s["v"] for s in e["s"] if s.get("v")), "") if e else ""
     m = "; ".join(re.split(r";\s*", m)[:2])
+    if m in ("xem degree", "xem hot flush"): m = ""
     if show in vi: m, show = vi[show][0], vi[show][-1] if len(vi[show]) > 1 else show
     return show, m, hits, ex
 
@@ -159,20 +162,19 @@ for w in sorted(set(col) | set(phrases)):
     if o: rows.append([w, o])
 OUT = DICT / "phrases"; OUT.mkdir(exist_ok=True)
 for f in OUT.glob("*.json"): f.unlink()
-bounds, buf, size = [], [], 0
+parts = [[] for _ in BOUNDS]
 for i, (w, o) in enumerate(rows):
     for g in o.get("c", []):
         for x in g[1]:
             while x and not x[-1]: x.pop()
-    s = json.dumps([w, o], ensure_ascii=False, separators=(",", ":")); buf.append((w, s)); size += len(s.encode())
-    if size > SHARD or i == len(rows) - 1:
-        (OUT / f"p{len(bounds):02}.json").write_text("[\n" + ",\n".join(b for _, b in buf) + "\n]\n", encoding="utf-8"); bounds.append(buf[0][0]); buf, size = [], 0
-(OUT / "index.json").write_text(json.dumps(bounds, ensure_ascii=False))
+    parts[max(0, bisect.bisect_right(BOUNDS, w) - 1)].append(json.dumps([w, o], ensure_ascii=False, separators=(",", ":")))
+for i, p in enumerate(parts): (OUT / f"p{i:02}.json").write_text("[\n" + ",\n".join(p) + "\n]\n", encoding="utf-8")
+(OUT / "index.json").write_text(json.dumps(BOUNDS, ensure_ascii=False))
 allc = [x for _, o in rows for g in o.get("c", []) for x in g[1]]
 lv = collections.Counter(); hv = collections.Counter()
 for k, r in E.items(): lv[r.get("l", "-")] += 1
 for w, _ in rows: hv[E[w].get("l", "-")] += 1
 print({k: f"{hv[k]}/{lv[k]}" for k in lv})
-print(len(rows), "từ,", len(bounds), "mảnh; collocation", len(allc), "có nghĩa", sum(len(x) > 1 and bool(x[1]) for x in allc), "có câu dịch", sum(len(x) > 3 for x in allc), "; cụm động từ", sum(len(o.get("p", [])) for _, o in rows))
+print(len(rows), "từ,", len(BOUNDS), "mảnh; collocation", len(allc), "có nghĩa", sum(len(x) > 1 and bool(x[1]) for x in allc), "có câu dịch", sum(len(x) > 3 for x in allc), "; cụm động từ", sum(len(o.get("p", [])) for _, o in rows))
 todo.sort(key=lambda t: (t[0], t[1]))
 pathlib.Path(sys.argv[sys.argv.index("--todo") + 1]).write_text(json.dumps(todo)) if "--todo" in sys.argv else None
