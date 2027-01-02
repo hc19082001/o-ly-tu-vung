@@ -94,6 +94,10 @@ const snap = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
     console.log(m, n, await p.locator('.hero h1').innerText()); if (m === 'test') await snap(p, 'm-test2');
   }
   await p.click('[data-act=endgame]');
+  // Họ từ: chọn đáp án đầu tiên hoặc bỏ qua, điểm cuối bài phải khớp số câu đúng đã thấy
+  await p.click('[data-m=fam]'); await p.locator('.card').waitFor(); { let good = 0, all = 0; const ks = new Set();
+    while (await p.locator('.card').count()) { const k = await p.locator('.card h2').innerText(), kind = k.startsWith('Chọn') ? 'fill' : k.startsWith('Từ nào') ? 'mean' : k.startsWith('Viết') ? 'type' : 'pos'; if (!ks.has(kind)) { ks.add(kind); await snap(p, 'm-f' + kind); } await noWide('họ từ'); if (await p.locator('.opts').count()) await p.locator('.opts button').first().click(); else await p.click('[data-act=giveup]'); await p.locator('.verdict').waitFor(); all++; if (await p.getByText('Đúng rồi').count()) good++; if (all === 1) { await p.waitForTimeout(200); await p.screenshot({ path: shots ? shots + '/m-fafter.png' : undefined, fullPage: true }); assert.ok(await p.locator('.fam li').count() > 1); } await p.click('[data-act=next]'); }
+    assert.equal(await p.locator('.hero h1').innerText(), `Đúng ${good} trên ${all} câu`); assert.ok(all >= 5); console.log('họ từ', all, [...ks].join()); await snap(p, 'm-fend'); await p.click('[data-act=endgame]'); }
   // Học từ mới theo trình độ: chọn, đổi từ đã biết, sai một lần, học xong vào lịch ôn
   const had = (await db()).length; await p.click('[data-act=level]'); await p.locator('.list.new li').nth(4).waitFor(); await p.click('[data-act=level][data-l=A2]'); await p.locator('.list.new li').nth(4).waitFor();
   const w0 = await p.locator('.list.new b').first().innerText(); await p.locator('[data-act=known]').first().click(); await p.waitForFunction((w) => document.querySelector('.list.new b')?.textContent !== w, w0); await snap(p, 'm-level'); await noWide('chọn từ');

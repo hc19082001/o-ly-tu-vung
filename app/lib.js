@@ -195,6 +195,38 @@ export function lesson(fresh, items, rnd = Math.random, ways = 'steps', hard = '
   for (let r = 0; r < 4; r++) for (const w of shuffle(fresh, rnd)) { const ks = WAYS[wayOf(w)][hard], k = ks[r]; if (k && !add(k, w) && k === 'cloze' && !ks.includes('type')) add('type', w); }
   return out;
 }
+/* Kiểm tra họ từ. Mỗi hàng: từ gốc trong sổ và các từ cùng họ đã tra từ điển */
+export const MAINPOS = ['noun', 'verb', 'adjective', 'adverb'];
+export function famRow(it, recs) {
+  const fam = it.f.flatMap(([w, p], i) => {
+    const r = recs[i], m = r && famMeaning(r, p); if (!m?.v || r.w.toLowerCase() === it.w.toLowerCase()) return [];
+    return [{ w: r.w, p: m.p, v: m.v, x: [...r.s.filter((s) => s.p === m.p).flatMap((s) => s.x ?? []), ...(r.x ?? [])], ps: [...new Set(r.s.map((s) => s.p))].filter((q) => MAINPOS.includes(q)) }];
+  });
+  return { id: it.id, w: it.w, p: it.s[0]?.p ?? '', v: meaning(it), fam };
+}
+// Hai nghĩa có phần trùng nhau: không đặt cạnh nhau trong một câu hỏi vì sẽ có hai đáp án đúng
+const parts = (v) => norm(v.replace(/\([^)]*\)/g, '')).split(/\s*[;,]\s*/).map((x) => x.trim()).filter(Boolean);
+export const overlap = (a, b) => { const x = parts(a); return parts(b).some((y) => x.includes(y)); };
+export function famDrill(rows, n, rnd = Math.random) {
+  const kinds = ['ffill', 'fmean', 'ftype', 'fpos'], rs = shuffle(rows.filter((r) => r.fam.length), rnd).map((r) => ({ ...r, left: shuffle(r.fam, rnd) })), out = [];
+  const others = (r) => shuffle(rs.filter((o) => o.id !== r.id).flatMap((o) => o.fam), rnd);
+  const make = (k, r, m) => {
+    const q = { k, id: r.id, ans: m.w, m: { w: m.w, p: m.p, v: m.v } }, seen = new Set([norm(m.w)]), fresh = (o) => !seen.has(norm(o.w)) && seen.add(norm(o.w)), own = shuffle([{ w: r.w, p: r.p, v: r.v }, ...r.fam], rnd);
+    const clash = (o) => overlap(o.v, m.v) && norm(o.w) !== norm(m.w);
+    if (k === 'ftype') return own.some((o) => o.p === m.p && clash(o)) ? null : q;
+    if (k === 'fpos') return m.ps.length === 1 && m.ps[0] === m.p ? { ...q, ans: m.p, opts: MAINPOS } : null;
+    if (k === 'ffill') { // câu thiếu một từ, các đáp án là những dạng khác nhau của cùng một từ
+      const c = shuffle(m.x.flatMap(([en, vi]) => { const b = blank(en, m.w); return b && vi && norm(b[1]) === norm(m.w) ? [[...b, vi]] : []; }), rnd)[0], more = own.filter((o) => !(o.p === m.p && clash(o)) && fresh(o)).slice(0, 3);
+      return c && more.length > 1 ? { ...q, c, opts: shuffle([m.w, ...more.map((o) => o.w)], rnd) } : null;
+    }
+    const more = [...own, ...others(r)].filter((o) => o.v && !clash(o) && fresh(o)).slice(0, 3); return more.length ? { ...q, opts: shuffle([m.w, ...more.map((o) => o.w)], rnd) } : null;
+  };
+  while (out.length < n && rs.some((r) => r.left.length)) for (const r of rs) {
+    const m = out.length < n && r.left.pop(); if (!m) continue;
+    let q = null; for (const k of [kinds[out.length % 4], ...shuffle(kinds, rnd)]) if ((q = make(k, r, m))) break; if (q) out.push(q);
+  }
+  return out;
+}
 // Dạng câu cho một thẻ đến hạn ở trang Ôn tập. null: dùng flashcard (từ chưa học lần nào luôn là flashcard).
 const MIX = { easy: ['card', 'pick', 'hear'], mid: ['card', 'pick', 'spell', 'cloze'], hard: ['card', 'type', 'listen', 'cloze'] };
 export const strength = (c) => c.state !== 2 || c.stability < 4 ? 'easy' : c.stability < 21 ? 'mid' : 'hard';

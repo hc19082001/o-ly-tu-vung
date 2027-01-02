@@ -116,3 +116,11 @@ test('xáo trộn cách học', () => {
   }
   assert.ok(seen.size > 20); assert.notEqual(L.deal([word('ox', 'bò', { x: [] })]).ox, 'context');
 });
+test('kiểm tra họ từ', () => {
+  const rec = (w, p, v, x = []) => ({ w, s: [{ p, v, x }] }), it = word('decide', 'quyết định', { s: [{ p: 'verb', v: 'quyết định' }], f: [['decision', 'noun'], ['decisive', 'adjective'], ['decisively', 'adverb'], ['zzz', 'noun']] });
+  const row = L.famRow(it, [rec('decision', 'noun', 'sự quyết định', [['It was a hard decision.', 'Đó là quyết định khó.']]), rec('decisive', 'adjective', 'dứt khoát'), rec('decisively', 'adverb', 'một cách dứt khoát'), null]);
+  assert.deepEqual(row.fam.map((m) => m.w), ['decision', 'decisive', 'decisively']); const kinds = new Set();
+  for (let i = 0; i < 60; i++) { const q = L.famDrill([row], 10); assert.equal(q.length, 3); assert.equal(new Set(q.map((x) => x.m.w)).size, 3); for (const x of q) { kinds.add(x.k); if (x.opts) { assert.ok(x.opts.includes(x.ans)); assert.equal(new Set(x.opts).size, x.opts.length); } if (x.k === 'ffill') assert.deepEqual(x.c, ['It was a hard ', 'decision', '.', 'Đó là quyết định khó.']); } }
+  assert.ok(L.overlap('sự tiếp tục; kéo dài', 'sự tiếp tục')); assert.ok(!L.overlap('dứt khoát', 'một cách dứt khoát'));
+  assert.deepEqual([...kinds].sort(), ['ffill', 'fmean', 'fpos', 'ftype']); assert.equal(L.famDrill([row], 2).length, 2); assert.deepEqual(L.famDrill([], 5), []);
+});
