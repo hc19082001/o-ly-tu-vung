@@ -192,3 +192,15 @@ test('mảnh cụm từ khớp ranh giới, tra được mọi từ', async () =
   const { readFileSync } = await import('node:fs'), at = (f) => JSON.parse(readFileSync(new URL('../app/dict/phrases/' + f, import.meta.url))), b = at('index.json'); assert.deepEqual(b, ['aa', 'divert', 'luck', 'sexual']);
   b.forEach((lo, i) => { for (const [w] of at(`p0${i}.json`)) assert.ok(w >= lo && (i === b.length - 1 || w < b[i + 1]), w); });
 });
+test('mạng từ: liên kết và xếp chỗ', async () => {
+  const G = await import('../app/graph.js'), it = (w, f, s = []) => ({ id: L.idOf(w), w, f: f.map((x) => [x, 'noun']), s });
+  const items = [it('finance', ['financial', 'financially']), it('financial', ['finance', 'financially', 'financier']), it('financially', ['finance', 'financier']), it('terminal', ['term', 'terminate']), it('term', ['terminal', 'terminate']), it('big', [], [{ p: 'adjective', v: 'to lớn; vĩ đại' }]), it('large', [], [{ p: 'adjective', v: 'rộng; to lớn' }]), it('size', [], [{ p: 'noun', v: 'to lớn' }]), it('property', [])];
+  const c = G.network(items), has = (w) => c.find((x) => x.nodes.some((n) => n.w === w)); assert.deepEqual(c.map((x) => x.nodes.length), [4, 3, 2, 1, 1]);
+  assert.deepEqual(has('finance').nodes.filter((n) => !n.own).map((n) => n.w), ['financier']); assert.equal(has('finance').edges.length, 4); assert.equal(has('terminate').edges.length, 2); assert.equal(has('big').edges[0].t, 's'); assert.equal(G.network(items, { extra: false }).flatMap((x) => x.nodes).length, 9); assert.deepEqual(G.related(items, L.idOf('big')), [L.idOf('large')]); assert.deepEqual(G.network([]), []);
+  const cut = G.network([it('a1', ['x1']), it('b1', ['x1'])]); assert.equal(cut.length, 1); assert.equal(cut[0].edges.length, 2); // hai từ nối nhau qua một từ chưa thêm
+  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, many = Array.from({ length: 400 }, (_, i) => it('w' + i, [...(rnd() < .6 ? ['w' + Math.floor(rnd() * 400)] : []), ...(rnd() < .5 ? ['z' + i, 'y' + i] : [])]));
+  for (const W of [300, 1000]) for (const set of [items, many]) { const t = Date.now(), cs = G.network(set), size = new Map(cs.flatMap((x) => x.nodes).map((n) => [n.id, [50 + n.w.length * 9, 40]])), ps = cs.map((x) => G.place(x, size, W)), pk = G.packAll(ps, W), R = [];
+    cs.forEach((x, i) => x.nodes.forEach((n) => { const [a, b] = ps[i].pos.get(n.id), [w, h] = size.get(n.id); R.push([pk.at[i][0] + a - w / 2, pk.at[i][1] + b - h / 2, w, h]); }));
+    for (const [x, y, w, h] of R) assert.ok(x >= -1 && y >= -1 && x + w <= W + 1 && y + h <= pk.h + 1, `${W}: ${x} ${w}`); let over = 0; for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) if (R[i][0] + R[i][2] > R[j][0] + 1 && R[j][0] + R[j][2] > R[i][0] + 1 && R[i][1] + R[i][3] > R[j][1] + 1 && R[j][1] + R[j][3] > R[i][1] + 1) over++;
+    assert.equal(over, 0); console.log('xếp', R.length, 'nút, rộng', W, 'cao', Math.round(pk.h), Date.now() - t, 'ms, cụm lớn nhất', cs[0].nodes.length); }
+});

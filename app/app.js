@@ -4,6 +4,7 @@ import * as S from './store.js';
 import * as P from './pics.js';
 import * as W from './photos.js';
 import * as Y from './sync.js';
+import * as G from './graph.js';
 
 const $ = (s, r = document) => r.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -348,7 +349,58 @@ function rows() {
   const r = list().filter((i) => !k || plain(i.w + ' ' + i.s.map((s) => s.v).join(' ')).includes(k)).sort(by[sort]);
   return r.length ? `<ul class="list">${r.slice(0, shown).map((i) => `<li><button data-act="edit" data-id="${esc(i.id)}"><b lang="en">${esc(i.w)}</b><span class="m">${esc(L.senses(i).slice(0, 3).map((n) => L.meaning(i, n)).join(' / '))}</span><span class="tag">${status(i)}</span></button></li>`).join('')}</ul>${r.length > shown ? '<p style="padding-top:14px"><button data-act="more">Xem thêm</button></p>' : ''}` : `<p class="soft" style="padding:20px 0">Không có từ nào khớp “${esc(find)}”.</p>`;
 }
-const bookView = () => `<div class="col"><h1 class="desk">Sổ từ</h1>${S.items.size ? `<section class="plain"><div class="row" style="margin-bottom:10px"><input class="grow" style="width:auto" id="find" type="search" value="${esc(find)}" placeholder="Tìm theo từ hoặc nghĩa" aria-label="Tìm trong sổ"><select id="sort" style="width:auto" aria-label="Sắp xếp">${[['new', 'Mới thêm'], ['az', 'A đến Z'], ['due', 'Sắp đến hạn'], ['hard', 'Hay quên']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div id="rows">${rows()}</div></section>` : '<section class="sheet hero"><h2>Sổ chưa có từ nào</h2><div><a class="btn main" href="#them-tu">Thêm từ đầu tiên</a></div></section>'}</div>`;
+let book = 'list', mapId = '', extra = true; // book: danh sách hoặc mạng từ; mapId: từ đang mở sơ đồ tư duy
+const bookRows = () => book === 'net' ? netView() : rows();
+function drawBook() { $('#rows').innerHTML = bookRows(); netDraw(); }
+const bookView = () => {
+  if (!S.items.size) return '<div class="col"><h1 class="desk">Sổ từ</h1><section class="sheet hero"><h2>Sổ chưa có từ nào</h2><div><a class="btn main" href="#them-tu">Thêm từ đầu tiên</a></div></section></div>';
+  if (mapId && S.items.has(mapId)) return mapView(S.items.get(mapId));
+  return `<div class="col"><div class="row"><h1 class="desk">Sổ từ</h1><div class="chips seg" role="group" aria-label="Cách xem">${[['list', 'Danh sách'], ['net', 'Mạng từ']].map(([v, n]) => `<button data-act="book" data-v="${v}" aria-pressed="${v === book}" class="${v === book ? 'on' : ''}">${n}</button>`).join('')}</div></div><section class="plain"><div class="row" style="margin-bottom:10px"><input class="grow" style="width:auto" id="find" type="search" value="${esc(find)}" placeholder="Tìm theo từ hoặc nghĩa" aria-label="Tìm trong sổ">${book === 'net' ? `<label class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" id="extra" ${extra ? 'checked' : ''}>Hiện họ từ chưa thêm</label>` : `<select id="sort" style="width:auto" aria-label="Sắp xếp">${[['new', 'Mới thêm'], ['az', 'A đến Z'], ['due', 'Sắp đến hạn'], ['hard', 'Hay quên']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select>`}</div><div id="rows">${bookRows()}</div></section></div>`;
+};
+/* Mạng từ: nút là chữ thật trên trang, chỉ đường nối vẽ bằng SVG */
+let net = null; // các cụm đang hiện
+const learned = (i) => { const c = i.srs.ev; return !c ? 'n0' : c.state === 2 && c.stability >= 21 ? 'n2' : 'n1'; };
+function netView() {
+  const k = plain(find), hit = (n) => n.own && plain(n.w + ' ' + S.items.get(n.id).s.map((s) => s.v).join(' ')).includes(k);
+  net = G.network(list(), { extra }).filter((c) => !k || c.nodes.some(hit)); if (!net.length) return `<p class="soft" style="padding:20px 0">Không có từ nào khớp “${esc(find)}”.</p>`;
+  const node = (n) => n.own ? `<button class="node ${learned(S.items.get(n.id))} ${k && hit(n) ? 'hit' : ''}" data-act="map" data-id="${esc(n.id)}" data-n="${esc(n.id)}" lang="en" title="${esc(L.meaning(S.items.get(n.id)))}">${esc(n.w)}</button>` : `<button class="node out" data-act="look" data-w="${esc(n.w)}" data-n="${esc(n.id)}" lang="en" title="Chưa có trong sổ, bấm để tra">${esc(n.w)}</button>`;
+  return `<div class="legend small"><span><i class="node n0"></i>Chưa học</span><span><i class="node n1"></i>Đang học</span><span><i class="node n2"></i>Đã nhớ lâu</span>${extra ? '<span><i class="node out"></i>Chưa thêm vào sổ</span>' : ''}<span><i class="line"></i>Cùng họ từ</span><span><i class="line dash"></i>Gần nghĩa</span></div><p class="soft small">Bấm vào một từ để mở sơ đồ tư duy của từ đó.</p><div class="net" id="net"><svg aria-hidden="true"></svg>${net.flatMap((c) => c.nodes).map(node).join('')}</div>`;
+}
+let netW = 0;
+function netDraw() {
+  const el = $('#net'); if (!el || !net) return; const W = netW = el.clientWidth; if (!W) return;
+  const at = new Map([...el.querySelectorAll('[data-n]')].map((b) => [b.dataset.n, b])), size = new Map([...at].map(([id, b]) => [id, [Math.min(W, b.offsetWidth), b.offsetHeight]]));
+  const ps = net.map((c) => G.place(c, size, W)), pk = G.packAll(ps, W), wide = Math.max(...ps.map((p, i) => pk.at[i][0] + p.w)), dx = Math.max(0, (W - wide) / 2); let lines = '';
+  net.forEach((c, i) => {
+    const xy = (id) => { const [x, y] = ps[i].pos.get(id); return [x + pk.at[i][0] + dx, y + pk.at[i][1]]; };
+    for (const n of c.nodes) { const [x, y] = xy(n.id), [w, h] = size.get(n.id); at.get(n.id).style.transform = `translate(${Math.round(x - w / 2)}px,${Math.round(y - h / 2)}px)`; }
+    for (const e of c.edges) { const [a, b] = xy(e.a), [x, y] = xy(e.b), bend = Math.min(18, Math.hypot(x - a, y - b) / 8), l = Math.hypot(x - a, y - b) || 1; lines += `<path class="${e.t === 's' ? 'dash' : ''}" d="M${a.toFixed(1)} ${b.toFixed(1)}Q${((a + x) / 2 - (y - b) / l * bend).toFixed(1)} ${((b + y) / 2 + (x - a) / l * bend).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}"/>`; }
+  });
+  el.style.height = Math.ceil(pk.h) + 'px'; const svg = $('svg', el); svg.setAttribute('viewBox', `0 0 ${W} ${Math.ceil(pk.h)}`); svg.innerHTML = lines; el.classList.add('ready');
+}
+/* Sơ đồ tư duy của một từ: từ ở giữa, mỗi nhánh một loại thông tin */
+function mapView(it) {
+  const own = (w) => S.items.get(L.idOf(w)), near = G.related(list(), it.id).map((id) => S.items.get(id)), ex = it.x.slice(0, 2);
+  const branch = (side, t, html) => html ? `<section class="branch ${side}"><h2>${t}</h2>${html}</section>` : '';
+  const fam = it.f.map((x) => `<button class="leaf" ${own(x[0]) ? `data-act="map" data-id="${esc(own(x[0]).id)}"` : `data-act="look" data-w="${esc(x[0])}"`}><span data-fam="${esc(famKey(...x))}">${famLine(x)}</span>${own(x[0]) ? '' : '<small class="soft">Chưa thêm</small>'}</button>`).join('');
+  return `<div class="col"><div class="row"><button data-act="unmap">Quay lại sổ từ</button><span class="desk soft">Sơ đồ tư duy</span></div><section class="plain"><div class="mind" id="mind"><svg aria-hidden="true"></svg>
+    <div class="side left">${branch('left', 'Nghĩa', it.s.length ? `<ul>${it.s.map((s) => `<li>${esc(s.v || s.d)}${s.p ? ` <span class="tag">${esc(pos(s.p))}</span>` : ''}</li>`).join('')}</ul>` : '')}${branch('left', 'Ví dụ', ex.length ? exHtml(ex) : '')}${branch('left', 'Ghi chú', it.note ? `<p>${esc(it.note)}</p>` : '')}</div>
+    <div class="core"><div class="word" lang="en">${esc(it.w)}</div><div class="row">${sayBtn(it.w, it.id)}${ipaHtml(it)}</div>${picHtml(it.pic)}<span class="tag">${status(it)}</span><button data-act="edit" data-id="${esc(it.id)}">Mở thẻ</button></div>
+    <div class="side right">${branch('right', 'Họ từ', fam)}<section class="branch right phb"><h2>Cụm từ</h2>${phrSlot(it)}</section>${branch('right', 'Gần nghĩa', near.map((o) => `<button class="leaf" data-act="map" data-id="${esc(o.id)}"><span><b lang="en">${esc(o.w)}</b> ${esc(L.meaning(o))}</span></button>`).join(''))}</div></div></section></div>`;
+}
+function mindDraw() {
+  const el = $('#mind'); if (!el) return; const box = el.getBoundingClientRect(), c = $('.core', el).getBoundingClientRect(), svg = $('svg', el); let d = '';
+  for (const b of el.querySelectorAll('.branch')) { const r = b.getBoundingClientRect(); if (!r.height) continue; const y = r.top - box.top + 22;
+    if (r.left >= c.right || r.right <= c.left) { const right = r.left >= c.right, x0 = (right ? c.right : c.left) - box.left, y0 = c.top + c.height / 2 - box.top, x1 = (right ? r.left : r.right) - box.left, m = (x0 + x1) / 2; d += `<path d="M${x0} ${y0}C${m} ${y0} ${m} ${y} ${x1} ${y}"/>`; }
+    else { const x1 = r.left - box.left, x0 = Math.max(4, x1 - 12), y0 = c.bottom - box.top; d += `<path d="M${x0} ${y0 - 14}V${y - 10}Q${x0} ${y} ${x1} ${y}"/>`; } } // màn hình hẹp: thân dọc bên trái
+  svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`); svg.innerHTML = d;
+}
+const seen = new ResizeObserver(() => { const n = $('#net'); if (n && n.clientWidth !== netW) netDraw(); mindDraw(); });
+function bookDraw() {
+  seen.disconnect(); if (route() !== 'so-tu') return; netDraw(); const n = $('#net'), m = $('#mind'); if (n) seen.observe(n);
+  if (m) { mindDraw(); seen.observe(m); m.querySelectorAll('.branch, .core').forEach((x) => seen.observe(x)); const it = S.items.get(mapId); phrFill(it); famFill(it.f); }
+}
+document.fonts?.ready.then(() => netDraw());
 
 /* ---------- Luyện tập ---------- */
 let game = null, tick;
@@ -640,7 +692,7 @@ const VIEWS = { 'on-tap': () => study ? studyView() : home(), 'them-tu': addView
 const route = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'on-tap'; };
 function render() {
   if (S.state.mode === 'loading') return;
-  const r = route(); main.innerHTML = VIEWS[r](); P.fill(main);
+  const r = route(); main.innerHTML = VIEWS[r](); P.fill(main); bookDraw();
   if (!dlg.open) picker = null;
   if ($('#pics')) mountPicker($('#pics'), { pics: add.pics ??= {}, t: add.t, word: () => add.rec.w, family: () => (add.rec.f ?? []).map((f) => f[0]), targets: () => { const p = picked(); return (p.length ? p : [0]).map((i) => ({ k: String(i), s: add.rec.s[i] })); } });
   document.querySelectorAll('nav a').forEach((a) => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
@@ -687,6 +739,7 @@ const ACT = {
   tipf: (b) => { $('#e-f').value = [...readF(), b.dataset.w].join(', '); drawTips(); },
   alltips: (b) => { draft.all = { ...draft.all, [b.dataset.v]: true }; drawTips(); }, retip: () => loadTips(), close: () => dlg.close(),
   delete: () => { const old = S.items.get(draft.it.id); dlg.close(); S.remove(old.id); if (study?.cur?.id === old.id) advance(); else render(); toast(`Đã xóa “${old.w}”.`, 'Hoàn tác', () => { S.save({ ...old, up: Date.now() }); render(); }); },
+  book: (b) => { book = b.dataset.v; render(); $(`[data-act=book][data-v=${book}]`).focus(); }, map: (b) => { mapId = b.dataset.id; render(); window.scrollTo(0, 0); $('[data-act=unmap]').focus({ preventScroll: true }); }, unmap: () => { const id = mapId; mapId = ''; render(); const n = [...main.querySelectorAll('[data-id]')].find((x) => x.dataset.id === id); n?.focus({ preventScroll: true }); n?.scrollIntoView({ block: 'center' }); },
   more: () => { shown += 200; $('#rows').innerHTML = rows(); },
   match: startMatch, drill: (b) => startDrill(b.dataset.m, +b.dataset.n || 10), lesson: () => startLesson(L.fresh(list()).slice(0, 5)), endgame: () => { game = null; render(); }, tap: (b) => tapMatch(b.dataset.side, b.dataset.id),
   pick: (b) => { const c = live(); if (!c) return; c.st.pick = b.dataset.id; const o = S.items.get(b.dataset.id); c.st.typed = c.q.k === 'guess' || (c.q.k === 'pick' && c.q.dir === 'ev') ? L.meaning(o) : o.w; answer(b.dataset.id === c.q.id); },
@@ -730,7 +783,7 @@ let wordT; document.addEventListener('input', (e) => { if (e.target.id === 'e-w'
 document.addEventListener('input', (e) => { if (picker && e.target.closest('[data-row=s]')) drawTargets(); });
 document.addEventListener('input', async (e) => {
   if (e.target.id === 'pic-q') { clearTimeout(picT); picT = setTimeout(() => { if (!picker || !picker.el.contains(e.target)) return; $('#pic-msg', picker.el).textContent = ''; const u = P.link(e.target.value); if (u) linkPic(u); else { picker.q = e.target.value.trim(); loadPics(); } }, 600); }
-  if (e.target.id === 'find') { find = e.target.value; $('#rows').innerHTML = rows(); }
+  if (e.target.id === 'find') { find = e.target.value; drawBook(); }
   if (e.target.id === 'q') { const v = add.q = e.target.value, w = await D.prefix(v).catch(() => []); if ($('#q')?.value === v && $('#sug') && !add.busy && document.activeElement?.id === 'q') $('#sug').innerHTML = w.map((x) => `<button data-act="look" data-w="${esc(x)}" lang="en">${esc(x)}</button>`).join(''); }
 });
 const SET = { 's-new': (t) => ({ newPerDay: +t.value }), 's-rev': (t) => ({ reverse: t.checked }), 's-ret': (t) => ({ retention: +t.value }), 's-acc': (t) => ({ accent: t.value }), 's-auto': (t) => ({ autoplay: t.checked }) };
@@ -739,7 +792,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 's-look') setLook(t.value); if (SET[t.id]) S.configure(SET[t.id](t));
   if (t.id === 'pic-file') { ownPic(t.files[0]); t.value = ''; }
   if (t.name === 'sense' && picker && !picker.q) loadPics();
-  if (t.id === 'sort') { sort = t.value; $('#rows').innerHTML = rows(); }
+  if (t.id === 'sort') { sort = t.value; drawBook(); } if (t.id === 'extra') { extra = t.checked; drawBook(); }
   if (t.id === 'file' && t.files[0]) { try { incoming = L.restore(await t.files[0].text(), S.items); render(); } catch (x) { toast(x.message); t.value = ''; } }
 });
 document.addEventListener('keydown', (e) => {
@@ -752,7 +805,7 @@ document.addEventListener('keydown', (e) => {
   if ($('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey || route() !== 'on-tap' || !study?.cur || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if (!study.shown && !study.q && study.cur.dir === 'ev' && (e.key === ' ' || e.key === 'Enter') && e.target.tagName !== 'BUTTON') { e.preventDefault(); show(); } else if (study.shown && /^[1-4]$/.test(e.key)) { e.preventDefault(); grade(+e.key); }
 });
-addEventListener('hashchange', () => { if (route() !== 'game' && game?.end) game = null; render(); window.scrollTo(0, 0); if (route() === 'them-tu' && !add.busy && !add.rec) $('#q')?.focus(); });
+addEventListener('hashchange', () => { if (route() !== 'so-tu') mapId = ''; if (route() !== 'game' && game?.end) game = null; render(); window.scrollTo(0, 0); if (route() === 'them-tu' && !add.busy && !add.rec) $('#q')?.focus(); });
 addEventListener('beforeunload', (e) => { if (S.pending()) e.preventDefault(); });
 // Dữ liệu từ thiết bị khác tới: chỉ vẽ lại khi người dùng không gõ, không ôn, không chơi
 const calm = () => !$('dialog[open]') && !game && !study && route() !== 'them-tu' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
